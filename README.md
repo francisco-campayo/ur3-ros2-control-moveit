@@ -39,12 +39,12 @@ Proyecto personal de robótica sobre un **Universal Robots UR3** simulado en **G
 
 ## Estructura del repositorio
 
-El repositorio es la raíz de un **workspace de colcon**. Solo contiene los paquetes propios; los del fabricante se descargan aparte (ver la sección siguiente).
+El repositorio es la raíz de un **workspace de colcon**. Solo contiene los paquetes propios; los del fabricante se instalan como binarios (ver la sección siguiente).
 
 ```
 ur3-ros2-control-moveit/
-├── ur3_dependencies.repos          # Lista de repositorios de UR que hay que descargar
-├── .gitignore                      # Excluye build/, install/, log/ y los paquetes de UR
+├── LICENSE                         # MIT
+├── .gitignore                      # Excluye build/, install/ y log/
 └── src/
     ├── my_ur_control/              # ament_python – Fase 1 y herramientas de análisis
     │   ├── my_ur_control/
@@ -59,22 +59,26 @@ ur3-ros2-control-moveit/
     │
     └── ur_moveit_cpp/              # ament_cmake – Fase 2 en adelante
         ├── src/move_arm.cpp            # Planificación con evasión de un pilar
-        └── launch/run_move_arm.launch.py
+        └── launch/
+            ├── ur3_sim_moveit.launch.py    # Arranque completo: Gazebo + MoveIt + RViz
+            ├── rviz_moveit.launch.py       # RViz con MoveIt (parámetros cargados correctamente)
+            └── run_move_arm.launch.py      # Nodo de la Fase 2
 ```
 
 ---
 
 ## Dependencias de terceros (Universal Robots)
 
-Este proyecto se apoya en los paquetes oficiales de **Universal Robots**, que contienen el modelo del robot (cinemática, límites, mallas), la simulación en Gazebo y la configuración de MoveIt. Son propiedad de su autor y tienen su propia licencia, así que **no se incluyen en este repositorio** y **no se modifican**: se usan tal como los publica el fabricante.
+Este proyecto se apoya en los paquetes oficiales de **Universal Robots**, que contienen el modelo del robot (cinemática, límites, mallas), la simulación en Gazebo y la configuración de MoveIt. Son propiedad de su autor y tienen su propia licencia, así que **no se incluyen en este repositorio** y **no se modifican**: se instalan como paquetes binarios de ROS 2 Jazzy, tal como los publica el fabricante.
 
-| Paquete | Para qué se usa | Cómo se obtiene |
-|---|---|---|
-| `ur_description` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_Description)) | URDF/Xacro, `default_kinematics.yaml`, `joint_limits.yaml` del UR3 | Código fuente, con `ur3_dependencies.repos` |
-| `ur_simulation_gz` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_GZ_Simulation)) | Lanzar el UR3 en Gazebo Harmonic con ros2_control | Código fuente, con `ur3_dependencies.repos` |
-| `ur_moveit_config` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_Driver)) | SRDF, cinemática y límites para MoveIt 2 | Paquete binario de Jazzy (`apt`), lo instala `rosdep` |
+| Paquete | Para qué se usa |
+|---|---|
+| `ur_description` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_Description)) | URDF/Xacro, `default_kinematics.yaml` y `joint_limits.yaml` del UR3 |
+| `ur_simulation_gz` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_GZ_Simulation)) | UR3 en Gazebo Harmonic con ros2_control |
+| `ur_moveit_config` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_Driver)) | SRDF, cinemática y límites para MoveIt 2 |
+| `ur_robot_driver` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_Driver)) | Lo necesita el launch de `ur_moveit_config` |
 
-Las carpetas de los dos primeros están en el `.gitignore`, así que aunque estén dentro de `src/` nunca se suben por error.
+Todos se declaran en los `package.xml` de este proyecto, así que `rosdep` los instala solos, salvo `ur_robot_driver`: los paquetes de UR no lo declaran y hay que instalarlo a mano (ver la guía).
 
 ---
 
@@ -88,7 +92,7 @@ Necesitas ROS 2 Jazzy instalado ([guía oficial](https://docs.ros.org/en/jazzy/I
 
 ```bash
 sudo apt update
-sudo apt install python3-colcon-common-extensions python3-rosdep python3-vcstool git
+sudo apt install python3-colcon-common-extensions python3-rosdep git
 
 # Solo la primera vez en el equipo
 sudo rosdep init
@@ -105,44 +109,44 @@ git clone https://github.com/francisco-campayo/ur3-ros2-control-moveit.git ur_ws
 cd ~/ur_ws
 ```
 
-### 3. Descargar los paquetes de Universal Robots
+### 3. Instalar las dependencias
 
-```bash
-vcs import src < ur3_dependencies.repos
-```
-
-Esto crea `src/Universal_Robots_ROS2_Description/` y `src/Universal_Robots_ROS2_GZ_Simulation/` en la rama `jazzy`.
-
-### 4. Instalar el resto de dependencias
-
-`rosdep` lee los `package.xml` de todos los paquetes e instala con `apt` lo que falte: MoveIt 2, `ur_moveit_config`, Gazebo Harmonic, `gz_ros2_control`, los controladores de UR, etc.
+`rosdep` lee los `package.xml` e instala con `apt` todo lo necesario: los paquetes de Universal Robots, MoveIt 2, Gazebo Harmonic, `gz_ros2_control`, etc.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
 rosdep install --from-paths src --ignore-src -r -y
+
+# Dependencia que los paquetes de UR no declaran, pero que
+# necesita el launch de ur_moveit_config
+sudo apt install ros-jazzy-ur-robot-driver
 ```
 
-### 5. Compilar
+### 4. Compilar
 
 ```bash
 colcon build --symlink-install
 source install/setup.bash
 ```
 
-Debe terminar con todos los paquetes en `Finished`.
+Debe terminar con los dos paquetes en `Finished`.
 
 > 💡 Cada terminal nueva necesita `source ~/ur_ws/install/setup.bash`. Para no repetirlo:
 > `echo "source ~/ur_ws/install/setup.bash" >> ~/.bashrc`
 
-### 6. Comprobar que funciona
+### 5. Comprobar que funciona
 
 ```bash
-# Terminal 1: simulación con MoveIt
-ros2 launch ur_simulation_gz ur_sim_moveit.launch.py ur_type:=ur3
+# Terminal 1: Gazebo + MoveIt + RViz
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py
 
 # Terminal 2: el robot debe rodear el pilar y terminar sin errores
 ros2 launch ur_moveit_cpp run_move_arm.launch.py
 ```
+
+Debes ver el robot en Gazebo y en RViz, y el pilar de colisión en RViz.
+
+> ℹ️ **La "sombra" naranja del robot aparece tumbada en RViz.** Es el *Goal State* del panel *MotionPlanning*, no el robot real. RViz arranca a la vez que Gazebo, antes de que se publique `/joint_states`, y el plugin lo inicializa con todas las articulaciones a 0 (brazo estirado en horizontal). Es solo visual: `move_group` planifica siempre desde el estado real. Para recolocarla: *MotionPlanning → Planning → Goal State: `<current>` → Update*.
 
 ---
 
@@ -151,8 +155,9 @@ ros2 launch ur_moveit_cpp run_move_arm.launch.py
 ### Simulación base
 
 ```bash
-# Con MoveIt (Fase 2+)
-ros2 launch ur_simulation_gz ur_sim_moveit.launch.py ur_type:=ur3
+# Con MoveIt y RViz (Fase 2+)
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py
+# Opciones: use_rviz:=false  gazebo_gui:=false
 
 # Solo control, arrancando el controlador de velocidad (Fase 1)
 ros2 launch ur_simulation_gz ur_sim_control.launch.py ur_type:=ur3 \
@@ -175,6 +180,8 @@ ros2 service call /go_home std_srvs/srv/SetBool "{data: true}"
 $$\dot q_{cmd,i} = \dot q_{ref,i}(t) + K_p\,\big(q_{ref,i}(t) - q_i\big)$$
 
 donde $q_{ref}$ y $\dot q_{ref}$ salen de un polinomio quíntico, que da velocidad y aceleración nulas en los extremos. El paso al siguiente waypoint exige dos condiciones: que haya terminado el tiempo nominal **y** que el error articular máximo sea menor de 0.01 rad.
+
+> **¿Por qué no `ur_sim_moveit.launch.py` de UR?** Ese launch fuerza `launch_rviz:=true` y, con las versiones actuales de los paquetes de UR, su RViz no carga el modelo: recibe los límites articulares de `robot_description_planning` con tipos inconsistentes (`double` y `string`). `ur3_sim_moveit.launch.py` reutiliza los launch oficiales sin modificarlos y solo sustituye RViz por uno con los parámetros cargados mediante `MoveItConfigsBuilder`.
 
 ### Fase 2 – Planificación con evasión (C++)
 
@@ -231,6 +238,9 @@ La ruta de `default_kinematics.yaml` se resuelve en este orden:
 | Síntoma | Causa | Solución |
 |---|---|---|
 | `Package '...' not found` | La terminal no tiene cargado el workspace | `source install/setup.bash` |
+| `package 'ur_robot_driver' not found` al lanzar la simulación con MoveIt | `ur_moveit_config` lo usa pero no lo declara como dependencia, así que `rosdep` no lo instala | `sudo apt install ros-jazzy-ur-robot-driver` |
+| RViz se abre pero no muestra el robot (`... max_acceleration ... is of type {double}, setting it to {string} is not allowed`) | El RViz de `ur_moveit_config` recibe los límites articulares con tipos inconsistentes | Usar `ur3_sim_moveit.launch.py`, con su propio RViz |
+| Se queda abierta una ventana de Gazebo vacía tras un fallo del launch | El servidor de Gazebo sigue vivo aunque el launch haya muerto | `pkill -f "gz sim"` |
 | RViz o el parseo del URDF fallan con un locale en español | Se usa la coma como separador decimal | `SetEnvironmentVariable("LC_NUMERIC", "C")` en el launch |
 | Error de Xacro al cargar el modelo en el nodo C++ | Faltan argumentos obligatorios | `MoveItConfigsBuilder` con `mappings={"name": "ur", "ur_type": "ur3"}` |
 | `execute()` devuelve `-4` (CONTROL_FAILED) | `scaled_joint_trajectory_controller` está inactivo | Activarlo; el nodo ahora lo detecta y lo informa |

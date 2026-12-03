@@ -28,7 +28,7 @@ venv/
 *.bag
 *.db3
 
-# Dependencias externas (clonadas aparte)
+# Dependencias externas (si alguien las compila desde código fuente)
 src/Universal_Robots_ROS2_Description/
 src/Universal_Robots_ROS2_GZ_Simulation/
 
