@@ -32,6 +32,7 @@ Proyecto personal de robótica sobre un **Universal Robots UR3** simulado en **G
 | **1. Control cinemático** | Interpolación cúbica/quíntica, lazo *feedforward* + proporcional sobre `forward_velocity_controller`, servicio *Go Home* con perfil trapezoidal sincronizado | Python | ✅ Completada |
 | **Herramientas de análisis** | Cinemática directa y jacobiano geométrico propios, a partir de la calibración del fabricante; detección de singularidades por SVD | Python | ✅ Completada |
 | **2. Planificación con MoveIt 2** | `MoveGroupInterface` multihilo, obstáculo de colisión añadido en tiempo de ejecución, objetivo cartesiano XYZ con orientación libre | C++ | ✅ Completada |
+| **Herramientas intercambiables** | Robot genérico + herramientas como macros xacro seleccionables (`tool:=none\|epick`); ventosa Robotiq EPick con TCP propio | xacro | ✅ Completada |
 | **3A. Trayectorias cartesianas** | *Pick & place* con aproximación y retirada lineales (`computeCartesianPath`) y transporte con OMPL | C++ | 🚧 En curso |
 | **3B. Visión** | Cámara simulada en el efector final para *visual servoing* | C++/Python | 📋 Pendiente |
 
@@ -57,12 +58,23 @@ ur3-ros2-control-moveit/
     │   │   └── simple_trajectory.py    # Envío básico de JointTrajectory
     │   └── test/                       # pytest + launch_testing
     │
+    ├── ur3_cell_description/       # ament_cmake – Modelo de la celda (robot + herramientas)
+    │   ├── urdf/
+    │   │   ├── ur3_cell.urdf.xacro     # UR3 genérico (ur_description) + suelo + herramienta
+    │   │   └── tools/
+    │   │       ├── tools.xacro         # Selector de herramientas (tool:=...)
+    │   │       ├── tool_none.xacro     # Sin herramienta: tcp = tool0
+    │   │       └── tool_epick.xacro    # Ventosa Robotiq EPick
+    │   ├── srdf/ur3_cell.srdf.xacro    # Grupo base_link → tcp + colisiones por herramienta
+    │   └── third_party/robotiq_epick/  # Malla de la EPick (BSD-3, ver su README)
+    │
     └── ur_moveit_cpp/              # ament_cmake – Fase 2 en adelante
         ├── src/move_arm.cpp            # Planificación con evasión de un pilar
         └── launch/
             ├── ur3_sim_moveit.launch.py    # Arranque completo: Gazebo + MoveIt + RViz
-            ├── rviz_moveit.launch.py       # RViz con MoveIt (parámetros cargados correctamente)
-            └── run_move_arm.launch.py      # Nodo de la Fase 2
+            ├── rviz_moveit.launch.py       # RViz con MoveIt
+            ├── run_move_arm.launch.py      # Nodo de la Fase 2
+            └── ur3_cell_config.py          # Configuración de MoveIt común a los launch
 ```
 
 ---
@@ -77,6 +89,8 @@ Este proyecto se apoya en los paquetes oficiales de **Universal Robots**, que co
 | `ur_simulation_gz` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_GZ_Simulation)) | UR3 en Gazebo Harmonic con ros2_control |
 | `ur_moveit_config` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_Driver)) | SRDF, cinemática y límites para MoveIt 2 |
 | `ur_robot_driver` ([repo](https://github.com/UniversalRobots/Universal_Robots_ROS2_Driver)) | Lo necesita el launch de `ur_moveit_config` |
+
+Además, de la ventosa **Robotiq EPick** solo se incluye su malla visual (`epick_body.stl`), copiada de [PickNikRobotics/ros2_epick_gripper](https://github.com/PickNikRobotics/ros2_epick_gripper) bajo licencia BSD-3, que permite redistribuirla. La licencia y el commit de origen están en `src/ur3_cell_description/third_party/robotiq_epick/`. El resto de ese repositorio (driver y controladores del gripper real) no se usa.
 
 Todos se declaran en los `package.xml` de este proyecto, así que `rosdep` los instala solos, salvo `ur_robot_driver`: los paquetes de UR no lo declaran y hay que instalarlo a mano (ver la guía).
 
@@ -155,9 +169,9 @@ Debes ver el robot en Gazebo y en RViz, y el pilar de colisión en RViz.
 ### Simulación base
 
 ```bash
-# Con MoveIt y RViz (Fase 2+)
+# Con MoveIt y RViz (Fase 2+), con la ventosa EPick montada
 ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py
-# Opciones: use_rviz:=false  gazebo_gui:=false
+# Opciones: tool:=none|epick  use_rviz:=false  gazebo_gui:=false
 
 # Solo control, arrancando el controlador de velocidad (Fase 1)
 ros2 launch ur_simulation_gz ur_sim_control.launch.py ur_type:=ur3 \
@@ -181,7 +195,29 @@ $$\dot q_{cmd,i} = \dot q_{ref,i}(t) + K_p\,\big(q_{ref,i}(t) - q_i\big)$$
 
 donde $q_{ref}$ y $\dot q_{ref}$ salen de un polinomio quíntico, que da velocidad y aceleración nulas en los extremos. El paso al siguiente waypoint exige dos condiciones: que haya terminado el tiempo nominal **y** que el error articular máximo sea menor de 0.01 rad.
 
-> **¿Por qué no `ur_sim_moveit.launch.py` de UR?** Ese launch fuerza `launch_rviz:=true` y, con las versiones actuales de los paquetes de UR, su RViz no carga el modelo: recibe los límites articulares de `robot_description_planning` con tipos inconsistentes (`double` y `string`). `ur3_sim_moveit.launch.py` reutiliza los launch oficiales sin modificarlos y solo sustituye RViz por uno con los parámetros cargados mediante `MoveItConfigsBuilder`.
+> **¿Por qué no `ur_sim_moveit.launch.py` de UR?** Por dos motivos. Con las versiones actuales de los paquetes de UR, su RViz no carga el modelo: recibe los límites articulares de `robot_description_planning` con tipos inconsistentes (`double` y `string`). Además, su SRDF no conoce nuestras herramientas. `ur3_sim_moveit.launch.py` lanza los mismos nodos (Gazebo, ros2_control, `move_group`, RViz), pero todos con el URDF/SRDF de `ur3_cell_description`, generados con `MoveItConfigsBuilder`.
+
+### Herramientas
+
+El robot se describe de forma genérica y la herramienta se elige al lanzar:
+
+```bash
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py tool:=epick   # por defecto
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py tool:=none
+```
+
+Cada herramienta es una macro xacro que se monta sobre `tool0` y **siempre crea un link `tcp`** en su punto de trabajo. El grupo de MoveIt `ur_manipulator` termina en `tcp`, así que las poses que se envían a MoveIt son siempre las de la punta de la herramienta activa, como el *tooldata* activo en un robot ABB. El código C++ no depende de la herramienta.
+
+| Herramienta | TCP respecto a `tool0` | Notas |
+|---|---|---|
+| `none` | 0 mm | `tcp` = brida |
+| `epick` | 117.3 mm en Z | Robotiq EPick, cuerpo de 102.3 mm, copa Ø40 × 15 mm, 0.71 kg |
+
+**Añadir una herramienta nueva:**
+1. Crear `urdf/tools/tool_<nombre>.xacro` con dos macros: `tool_<nombre>(parent, prefix)`, que debe crear el link `tcp`, y `tool_<nombre>_srdf(prefix)`, con sus `disable_collisions`.
+2. Registrarla en `urdf/tools/tools.xacro` (include, lista `available_tools` y los dos `xacro:if`).
+
+Todos los launch aceptan `tool:=...` y **deben usar la misma herramienta** que la simulación.
 
 ### Fase 2 – Planificación con evasión (C++)
 
@@ -260,6 +296,7 @@ La ruta de `default_kinematics.yaml` se resuelve en este orden:
 - [x] Servicio *Go Home* con perfil trapezoidal sincronizado
 - [x] Modelo cinemático propio y detección de singularidades
 - [x] Planificación con MoveIt 2 y evasión de obstáculos
+- [x] Herramientas intercambiables por macros xacro (ventosa Robotiq EPick)
 - [ ] **3A:** *Pick & place* con tramos cartesianos lineales, comprobación de `fraction`, parametrización temporal con TOTG y métricas de error
 - [ ] **3B:** Cámara RGB/RGB-D en el efector final (Gazebo + `ros_gz_bridge`)
 - [ ] **3C:** *Pick & place* guiado por visión
@@ -269,7 +306,8 @@ La ruta de `default_kinematics.yaml` se resuelve en este orden:
 ## Créditos
 
 - Modelo, simulación y configuración de MoveIt del UR3: [Universal Robots](https://github.com/UniversalRobots), bajo sus respectivas licencias.
-- Código de `my_ur_control` y `ur_moveit_cpp`: Francisco Campayo Jiménez.
+- Malla de la ventosa Robotiq EPick: [PickNik Robotics](https://github.com/PickNikRobotics/ros2_epick_gripper), BSD-3-Clause.
+- Código de `my_ur_control`, `ur3_cell_description` y `ur_moveit_cpp`: Francisco Campayo Jiménez.
 
 ## Autor
 

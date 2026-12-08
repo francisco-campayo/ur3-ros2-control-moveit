@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<!--
+  Herramienta "none": robot sin elemento terminal.
+
+  Interfaz común de TODAS las herramientas (ver tools.xacro):
+    - tool_<nombre>(parent, prefix)      -> URDF: crea los links y SIEMPRE ${prefix}tcp
+    - tool_<nombre>_srdf(prefix)         -> SRDF: colisiones a desactivar
+
+  Sin herramienta, el TCP coincide con la brida (tool0).
+-->
+<robot xmlns:xacro="http://wiki.ros.org/xacro">
+
+  <xacro:macro name="tool_none" params="parent prefix:=''">
+    <link name="${prefix}tcp"/>
+    <joint name="${prefix}tool_none-tcp" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${prefix}tcp"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- tcp no tiene geometría: no hay colisiones que desactivar -->
+  <xacro:macro name="tool_none_srdf" params="prefix:=''"/>
+
+</robot>

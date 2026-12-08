@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SRDF de la celda del UR3 para MoveIt.
+
+  Basado en ur_moveit_config/srdf/ur_macro.srdf.xacro (Universal Robots,
+  BSD-3) con dos cambios:
+    1. El grupo ur_manipulator termina en 'tcp' (punta de la herramienta
+       activa) en lugar de 'tool0'.
+    2. Se añaden las colisiones a desactivar del suelo y de la herramienta.
+
+  Debe generarse con los mismos argumentos 'name', 'tool' y 'tf_prefix' que
+  ur3_cell.urdf.xacro.
+-->
+<robot xmlns:xacro="http://wiki.ros.org/xacro" name="ur">
+
+  <xacro:arg name="name" default="ur"/>
+  <xacro:arg name="tool" default="none"/>
+  <xacro:arg name="tf_prefix" default=""/>
+
+  <xacro:include filename="$(find ur3_cell_description)/urdf/tools/tools.xacro"/>
+  <xacro:property name="p" value="$(arg tf_prefix)"/>
+
+  <group name="ur_manipulator">
+    <chain base_link="${p}base_link" tip_link="${p}tcp"/>
+  </group>
+
+  <group_state name="home" group="ur_manipulator">
+    <joint name="${p}shoulder_pan_joint" value="0"/>
+    <joint name="${p}shoulder_lift_joint" value="-1.5707"/>
+    <joint name="${p}elbow_joint" value="0"/>
+    <joint name="${p}wrist_1_joint" value="0"/>
+    <joint name="${p}wrist_2_joint" value="0"/>
+    <joint name="${p}wrist_3_joint" value="0"/>
+  </group_state>
+  <group_state name="up" group="ur_manipulator">
+    <joint name="${p}shoulder_pan_joint" value="0"/>
+    <joint name="${p}shoulder_lift_joint" value="-1.5707"/>
+    <joint name="${p}elbow_joint" value="0"/>
+    <joint name="${p}wrist_1_joint" value="-1.5707"/>
+    <joint name="${p}wrist_2_joint" value="0"/>
+    <joint name="${p}wrist_3_joint" value="0"/>
+  </group_state>
+
+  <!-- Robot (copiado de UR) -->
+  <disable_collisions link1="${p}base_link" link2="${p}base_link_inertia" reason="Adjacent"/>
+  <disable_collisions link1="${p}base_link_inertia" link2="${p}shoulder_link" reason="Adjacent"/>
+  <disable_collisions link1="${p}tool0" link2="${p}wrist_1_link" reason="Never"/>
+  <disable_collisions link1="${p}tool0" link2="${p}wrist_2_link" reason="Never"/>
+  <disable_collisions link1="${p}tool0" link2="${p}wrist_3_link" reason="Adjacent"/>
+  <disable_collisions link1="${p}forearm_link" link2="${p}upper_arm_link" reason="Adjacent"/>
+  <disable_collisions link1="${p}forearm_link" link2="${p}wrist_1_link" reason="Adjacent"/>
+  <disable_collisions link1="${p}shoulder_link" link2="${p}upper_arm_link" reason="Adjacent"/>
+  <disable_collisions link1="${p}wrist_1_link" link2="${p}wrist_2_link" reason="Adjacent"/>
+  <disable_collisions link1="${p}wrist_1_link" link2="${p}wrist_3_link" reason="Never"/>
+  <disable_collisions link1="${p}wrist_2_link" link2="${p}wrist_3_link" reason="Adjacent"/>
+
+  <!-- Suelo: la base apoya sobre él -->
+  <disable_collisions link1="ground_plane" link2="${p}base_link_inertia" reason="Adjacent"/>
+  <disable_collisions link1="ground_plane" link2="${p}shoulder_link" reason="Never"/>
+
+  <!-- Herramienta activa -->
+  <xacro:tool_srdf tool="$(arg tool)" prefix="${p}"/>
+
+</robot>

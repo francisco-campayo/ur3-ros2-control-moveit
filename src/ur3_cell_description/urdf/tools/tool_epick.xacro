@@ -1,0 +1,112 @@
+<?xml version="1.0"?>
+<!--
+  Herramienta "epick": ventosa eléctrica Robotiq EPick, una copa.
+
+  Cadena de links creada (con prefix):
+    parent (tool0) -> epick_base_link -> epick_body -> epick_suction_cup -> tcp
+
+  Datos:
+    - Cuerpo: malla real de Robotiq (third_party/robotiq_epick, BSD-3).
+      Longitud 102.3 mm y cilindro de colisión r = 44 mm, tomados de
+      epick_body.xacro (PickNikRobotics/ros2_epick_gripper).
+    - Masa: 0.71 kg ("Tooling Weight" de la ficha técnica de Robotiq).
+      Centro de masas e inercia APROXIMADOS como cilindro sólido homogéneo
+      con el tamaño del cilindro de colisión (el manual de Robotiq da el CdM
+      real; pendiente de sustituir si se necesita más precisión).
+    - Copa: parámetro. Por defecto Ø40 mm; altura 15 mm (valor por defecto
+      del modelo de PickNik).
+    - TCP: en la cara de contacto de la copa, eje Z saliendo de la herramienta
+      (misma orientación que tool0).
+-->
+<robot xmlns:xacro="http://wiki.ros.org/xacro">
+
+  <xacro:macro name="tool_epick"
+               params="parent
+                       prefix:=''
+                       cup_diameter:=0.040
+                       cup_height:=0.015">
+
+    <xacro:property name="body_length" value="0.1023"/>
+    <xacro:property name="body_radius" value="0.044"/>
+    <xacro:property name="body_mass" value="0.71"/>
+    <xacro:property name="mesh_file"
+      value="file://$(find ur3_cell_description)/third_party/robotiq_epick/meshes/epick_body.stl"/>
+
+    <!-- Base: coincide con la brida -->
+    <link name="${prefix}epick_base_link"/>
+    <joint name="${prefix}epick_mount" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${prefix}epick_base_link"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Cuerpo: frame en el centro del cilindro -->
+    <link name="${prefix}epick_body">
+      <visual>
+        <!-- El origen de la malla está en la base, por eso se desplaza -L/2 -->
+        <origin xyz="0 0 ${-body_length / 2}" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="${mesh_file}" scale="0.001 0.001 0.001"/>
+        </geometry>
+        <material name="epick_gray">
+          <color rgba="0.25 0.25 0.25 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <cylinder radius="${body_radius}" length="${body_length}"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="${body_mass}"/>
+        <inertia ixx="${body_mass * (3 * body_radius**2 + body_length**2) / 12}" ixy="0" ixz="0"
+                 iyy="${body_mass * (3 * body_radius**2 + body_length**2) / 12}" iyz="0"
+                 izz="${body_mass * body_radius**2 / 2}"/>
+      </inertial>
+    </link>
+    <joint name="${prefix}epick_base-body" type="fixed">
+      <parent link="${prefix}epick_base_link"/>
+      <child link="${prefix}epick_body"/>
+      <origin xyz="0 0 ${body_length / 2}" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Copa de succión (su masa está incluida en los 0.71 kg) -->
+    <link name="${prefix}epick_suction_cup">
+      <visual>
+        <geometry>
+          <cylinder radius="${cup_diameter / 2}" length="${cup_height}"/>
+        </geometry>
+        <material name="epick_cup_black">
+          <color rgba="0.1 0.1 0.1 1"/>
+        </material>
+      </visual>
+      <collision>
+        <geometry>
+          <cylinder radius="${cup_diameter / 2}" length="${cup_height}"/>
+        </geometry>
+      </collision>
+    </link>
+    <joint name="${prefix}epick_body-suction_cup" type="fixed">
+      <parent link="${prefix}epick_body"/>
+      <child link="${prefix}epick_suction_cup"/>
+      <origin xyz="0 0 ${(body_length + cup_height) / 2}" rpy="0 0 0"/>
+    </joint>
+
+    <!-- TCP: cara de contacto de la copa -->
+    <link name="${prefix}tcp"/>
+    <joint name="${prefix}epick_suction_cup-tcp" type="fixed">
+      <parent link="${prefix}epick_suction_cup"/>
+      <child link="${prefix}tcp"/>
+      <origin xyz="0 0 ${cup_height / 2}" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="tool_epick_srdf" params="prefix:=''">
+    <disable_collisions link1="${prefix}epick_body" link2="${prefix}wrist_3_link" reason="Adjacent"/>
+    <disable_collisions link1="${prefix}epick_body" link2="${prefix}epick_suction_cup" reason="Adjacent"/>
+    <disable_collisions link1="${prefix}epick_suction_cup" link2="${prefix}wrist_3_link" reason="Never"/>
+  </xacro:macro>
+
+</robot>

@@ -1,0 +1,48 @@
+<?xml version="1.0"?>
+<!--
+  Selector de herramientas.
+
+  Para añadir una herramienta nueva:
+    1. Crear urdf/tools/tool_<nombre>.xacro con las macros
+         tool_<nombre>(parent, prefix)   -> debe crear el link ${prefix}tcp
+         tool_<nombre>_srdf(prefix)      -> disable_collisions propios
+    2. Incluirlo abajo y añadir su nombre a 'available_tools' y a los dos
+       bloques xacro:if.
+  Nada más cambia: el SRDF, los launch y el código C++ solo conocen 'tcp'.
+-->
+<robot xmlns:xacro="http://wiki.ros.org/xacro">
+
+  <xacro:include filename="$(find ur3_cell_description)/urdf/tools/tool_none.xacro"/>
+  <xacro:include filename="$(find ur3_cell_description)/urdf/tools/tool_epick.xacro"/>
+
+  <xacro:property name="available_tools" value="${['none', 'epick']}"/>
+
+  <xacro:macro name="check_tool" params="tool">
+    <xacro:unless value="${tool in available_tools}">
+      ${xacro.fatal("Herramienta desconocida '" + tool + "'. Disponibles: " + ', '.join(available_tools))}
+    </xacro:unless>
+  </xacro:macro>
+
+  <!-- URDF: monta la herramienta sobre 'parent' -->
+  <xacro:macro name="mount_tool" params="tool parent prefix:=''">
+    <xacro:check_tool tool="${tool}"/>
+    <xacro:if value="${tool == 'none'}">
+      <xacro:tool_none parent="${parent}" prefix="${prefix}"/>
+    </xacro:if>
+    <xacro:if value="${tool == 'epick'}">
+      <xacro:tool_epick parent="${parent}" prefix="${prefix}"/>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- SRDF: colisiones propias de la herramienta -->
+  <xacro:macro name="tool_srdf" params="tool prefix:=''">
+    <xacro:check_tool tool="${tool}"/>
+    <xacro:if value="${tool == 'none'}">
+      <xacro:tool_none_srdf prefix="${prefix}"/>
+    </xacro:if>
+    <xacro:if value="${tool == 'epick'}">
+      <xacro:tool_epick_srdf prefix="${prefix}"/>
+    </xacro:if>
+  </xacro:macro>
+
+</robot>

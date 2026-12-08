@@ -1,39 +1,33 @@
-"""RViz con el plugin de MoveIt, con los parámetros cargados de forma limpia.
+"""RViz con el plugin de MoveIt para la celda del UR3.
 
-Sustituye al RViz que lanza ur_sim_moveit.launch.py: en las versiones actuales
-de los paquetes de UR ese RViz recibe 'robot_description_planning.*' con tipos
-inconsistentes (double/string) y no llega a cargar el modelo.
+Lo incluye ur3_sim_moveit.launch.py; también se puede lanzar suelto:
+    ros2 launch ur_moveit_cpp rviz_moveit.launch.py tool:=epick
 
-Uso:
-    ros2 launch ur_simulation_gz ur_sim_moveit.launch.py ur_type:=ur3 launch_rviz:=false
-    ros2 launch ur_moveit_cpp rviz_moveit.launch.py
+Los parámetros se cargan con MoveItConfigsBuilder: el RViz de
+ur_moveit_config recibe los límites de robot_description_planning con tipos
+inconsistentes (double/string) y no carga el modelo.
 """
 
 import os
+import sys
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, SetEnvironmentVariable
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from moveit_configs_utils import MoveItConfigsBuilder
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from ur3_cell_config import DEFAULT_TOOL, build_moveit_config  # noqa: E402
 
 
-def generate_launch_description():
-    urdf_path = os.path.join(
-        get_package_share_directory("ur_description"), "urdf", "ur.urdf.xacro")
-    moveit_share = get_package_share_directory("ur_moveit_config")
-    srdf_path = os.path.join(moveit_share, "srdf", "ur.srdf.xacro")
-    rviz_config = os.path.join(moveit_share, "config", "moveit.rviz")
+def launch_setup(context):
+    tool = LaunchConfiguration("tool").perform(context)
+    moveit_config = build_moveit_config(tool)
+    rviz_config = os.path.join(
+        get_package_share_directory("ur_moveit_config"), "config", "moveit.rviz")
 
-    mappings = {"name": "ur", "ur_type": "ur3"}
-    moveit_config = (
-        MoveItConfigsBuilder("ur", package_name="ur_moveit_config")
-        .robot_description(file_path=urdf_path, mappings=mappings)
-        .robot_description_semantic(file_path=srdf_path, mappings=mappings)
-        .to_moveit_configs()
-    )
-
-    rviz_node = Node(
+    return [Node(
         package="rviz2",
         executable="rviz2",
         name="rviz2_moveit",
@@ -46,9 +40,13 @@ def generate_launch_description():
             moveit_config.joint_limits,
             {"use_sim_time": True},
         ],
-    )
+    )]
 
+
+def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument("tool", default_value=DEFAULT_TOOL,
+                              description="Herramienta montada: none | epick"),
         SetEnvironmentVariable("LC_NUMERIC", "C"),
-        rviz_node,
+        OpaqueFunction(function=launch_setup),
     ])
