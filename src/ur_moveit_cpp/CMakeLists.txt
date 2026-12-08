@@ -15,6 +15,8 @@ find_package(shape_msgs REQUIRED)
 
 add_executable(move_arm src/move_arm.cpp)
 target_compile_features(move_arm PUBLIC cxx_std_17)
+target_include_directories(move_arm PRIVATE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 ament_target_dependencies(move_arm
   rclcpp
   moveit_ros_planning_interface

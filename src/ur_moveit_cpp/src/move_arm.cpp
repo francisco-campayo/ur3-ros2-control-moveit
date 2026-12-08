@@ -5,6 +5,8 @@
 #include <shape_msgs/msg/solid_primitive.hpp>
 #include <thread>
 
+#include "ur_moveit_cpp/robot_model_utils.hpp"
+
 int main(int argc, char** argv) {
     rclcpp::init(argc, argv);
     auto node = std::make_shared<rclcpp::Node>(
@@ -20,13 +22,23 @@ int main(int argc, char** argv) {
     using moveit::planning_interface::MoveGroupInterface;       // Controlar el brazo
     using moveit::planning_interface::PlanningSceneInterface;   // Para trabjar con objetos
 
+    // Modelo del robot (URDF + SRDF, con la herramienta montada) tomado de
+    // move_group: así el nodo nunca usa una herramienta distinta a la simulación.
+    try {
+        ur_moveit_cpp::loadRobotModelFromMoveGroup(node);
+    } catch (const std::exception & e) {
+        RCLCPP_FATAL(node->get_logger(), "%s", e.what());
+        executor.cancel();
+        spinner_thread.join();
+        rclcpp::shutdown();
+        return 1;
+    }
+
     MoveGroupInterface move_group(node, "ur_manipulator");
     PlanningSceneInterface planning_scene_interface;
 
-    // Información útil: en qué frame se expresan las poses y cuál es el efector
-    RCLCPP_INFO(node->get_logger(), "Planning frame: %s | End effector: %s",
-                move_group.getPlanningFrame().c_str(),
-                move_group.getEndEffectorLink().c_str());
+    // Información útil: frame de planificación, TCP activo y su offset
+    ur_moveit_cpp::logToolInfo(node, move_group);
 
     // 1. OBSTÁCULO: Un pilar central delgado (10x10 cm y 40 cm de alto)
     moveit_msgs::msg::CollisionObject collision_object;

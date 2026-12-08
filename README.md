@@ -69,6 +69,8 @@ ur3-ros2-control-moveit/
     │   └── third_party/robotiq_epick/  # Malla de la EPick (BSD-3, ver su README)
     │
     └── ur_moveit_cpp/              # ament_cmake – Fase 2 en adelante
+        ├── include/ur_moveit_cpp/
+        │   └── robot_model_utils.hpp   # Modelo del robot tomado de move_group + info del TCP
         ├── src/move_arm.cpp            # Planificación con evasión de un pilar
         └── launch/
             ├── ur3_sim_moveit.launch.py    # Arranque completo: Gazebo + MoveIt + RViz
@@ -217,7 +219,7 @@ Cada herramienta es una macro xacro que se monta sobre `tool0` y **siempre crea 
 1. Crear `urdf/tools/tool_<nombre>.xacro` con dos macros: `tool_<nombre>(parent, prefix)`, que debe crear el link `tcp`, y `tool_<nombre>_srdf(prefix)`, con sus `disable_collisions`.
 2. Registrarla en `urdf/tools/tools.xacro` (include, lista `available_tools` y los dos `xacro:if`).
 
-Todos los launch aceptan `tool:=...` y **deben usar la misma herramienta** que la simulación.
+La herramienta solo se elige al lanzar la simulación. Los nodos propios (`move_arm`, etc.) **piden el modelo del robot a `move_group` al arrancar** (`include/ur_moveit_cpp/robot_model_utils.hpp`), así que siempre usan la misma herramienta que la simulación y no tienen argumento `tool`. Al arrancar muestran el TCP activo, por ejemplo `TCP respecto a tool0: [0.0000, 0.0000, 0.1173] m`.
 
 ### Fase 2 – Planificación con evasión (C++)
 
@@ -276,6 +278,7 @@ La ruta de `default_kinematics.yaml` se resuelve en este orden:
 | `Package '...' not found` | La terminal no tiene cargado el workspace | `source install/setup.bash` |
 | `package 'ur_robot_driver' not found` al lanzar la simulación con MoveIt | `ur_moveit_config` lo usa pero no lo declara como dependencia, así que `rosdep` no lo instala | `sudo apt install ros-jazzy-ur-robot-driver` |
 | RViz se abre pero no muestra el robot (`... max_acceleration ... is of type {double}, setting it to {string} is not allowed`) | El RViz de `ur_moveit_config` recibe los límites articulares con tipos inconsistentes | Usar `ur3_sim_moveit.launch.py`, con su propio RViz |
+| Un nodo lanzado con otra herramienta (`tool:=`) que la simulación planifica sin error, pero con el TCP equivocado | Cada nodo generaba su propio modelo del robot; `move_group` planifica con el suyo, pero funciones como `getCurrentPose()` usan el modelo local del nodo | Los nodos copian `robot_description` y `robot_description_semantic` de `move_group` antes de crear `MoveGroupInterface` |
 | Se queda abierta una ventana de Gazebo vacía tras un fallo del launch | El servidor de Gazebo sigue vivo aunque el launch haya muerto | `pkill -f "gz sim"` |
 | RViz o el parseo del URDF fallan con un locale en español | Se usa la coma como separador decimal | `SetEnvironmentVariable("LC_NUMERIC", "C")` en el launch |
 | Error de Xacro al cargar el modelo en el nodo C++ | Faltan argumentos obligatorios | `MoveItConfigsBuilder` con `mappings={"name": "ur", "ur_type": "ur3"}` |
