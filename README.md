@@ -66,7 +66,7 @@ ur3-ros2-control-moveit/
     │   │       ├── tool_none.xacro     # Sin herramienta: tcp = tool0
     │   │       └── tool_epick.xacro    # Ventosa Robotiq EPick
     │   ├── srdf/ur3_cell.srdf.xacro    # Grupo base_link → tcp + colisiones por herramienta
-    │   ├── scenes/                     # Escenas de obstáculos: none, wall, pillar (YAML)
+    │   ├── scenes/                     # Escenas: none, wall, pillar (obstáculos + caja)
     │   └── third_party/robotiq_epick/  # Malla de la EPick (BSD-3, ver su README)
     │
     └── ur_moveit_cpp/              # ament_cmake – Fase 2 en adelante
@@ -74,10 +74,13 @@ ur3-ros2-control-moveit/
         │   └── robot_model_utils.hpp   # Modelo del robot tomado de move_group + info del TCP
         ├── src/move_arm.cpp            # Planificación con evasión de obstáculos (Fase 2)
         ├── src/scene_loader.cpp        # Carga una escena en MoveIt (/apply_planning_scene)
+        ├── src/vacuum_gripper.cpp      # Ventosa simulada (DetachableJoint de Gazebo)
+        ├── src/pick_place.cpp          # Pick & place: tramos libres + rectos, ventosa, N ciclos
         └── launch/
             ├── ur3_sim_moveit.launch.py    # Arranque completo: Gazebo + MoveIt + RViz
             ├── rviz_moveit.launch.py       # RViz con MoveIt
             ├── run_move_arm.launch.py      # Nodo de la Fase 2
+            ├── run_pick_place.launch.py    # Pick & place (cycles:=N)
             └── ur3_cell_config.py          # Configuración de MoveIt común a los launch
 ```
 
@@ -230,10 +233,34 @@ Los obstáculos son parte del **entorno**, no del robot, así que no van en el U
 ```bash
 ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=none     # por defecto
 ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=wall     # muro bajo 20 × 4 × 15 cm en (0.30, 0)
-ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=pillar   # pilar 10 × 10 × 40 cm en (0.25, 0)
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=pillar   # pilar 6 × 6 × 40 cm en (0.30, 0)
 ```
 
-El mismo archivo se carga en dos sitios: el launch crea en **Gazebo** un modelo estático por objeto (`ros_gz_sim create`) y el nodo `scene_loader` lo añade a la escena de planificación de **MoveIt** (`/apply_planning_scene`). Para añadir una escena basta con crear un YAML nuevo (el formato está documentado en `scenes/none.yaml`).
+Cada escena tiene dos listas: `obstacles` (fijos) y `parts` (piezas que la ventosa puede coger; las tres escenas incluyen una caja de 5 cm y 0.1 kg en (0.30, 0.15)). El mismo archivo se carga en dos sitios: el launch crea en **Gazebo** un modelo por objeto (`ros_gz_sim create`; estático si es obstáculo, con masa si es pieza) y el nodo `scene_loader` lo añade a la escena de planificación de **MoveIt** (`/apply_planning_scene`). Para añadir una escena basta con crear un YAML nuevo (el formato está documentado en `scenes/none.yaml`).
+
+### Pick & place (Fase 3A)
+
+```bash
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=wall     # terminal 1 (cualquier escena)
+ros2 launch ur_moveit_cpp run_pick_place.launch.py                 # terminal 2: 1 ciclo
+ros2 launch ur_moveit_cpp run_pick_place.launch.py cycles:=4       # la caja va y vuelve
+```
+
+Secuencia (poses del TCP, herramienta hacia abajo):
+
+```
+HOME ─libre▶ TRÁNSITO ─recta▶ PRE-PICK ─recta▶ PICK ─vacío ON─▶ ─recta▶ PRE-PICK ─recta▶ TRÁNSITO
+     ─libre▶ TRÁNSITO ─recta▶ PRE-PLACE ─recta▶ PLACE ─vacío OFF─▶ ─recta▶ PRE-PLACE ─recta▶ TRÁNSITO ▶ HOME
+```
+
+- **Altura de tránsito** (`transit_height`, 0.25 m de z del TCP): los desplazamientos entre zonas se hacen a una cota segura por encima de los obstáculos bajos. Allí el camino directo suele estar libre y OMPL lo devuelve tal cual: movimiento corto y repetible en todos los ciclos.
+
+- **Tramos libres:** la pose del TCP se convierte en un objetivo articular con la IK de `move_group` (`/compute_ik`) **partiendo de la configuración actual** (la solución más cercana, como el *confdata* de ABB) y **sin colisiones** (si la más cercana atraviesa un obstáculo, busca otra). OMPL planifica hasta él esquivando los obstáculos. Factor de velocidad `free_velocity` (0.5). HOME es el estado `ready` del SRDF: herramienta hacia abajo, codo arriba.
+- **Tramos rectos:** `computeCartesianPath` (paso de 5 mm, se exige ≥ 99 % del tramo) + parametrización temporal con TOTG a `linear_velocity` (0.1).
+- **Agarre:** la copa se queda a 2 mm de la caja (`grasp_gap`). El nodo `vacuum_gripper` (servicio `/gripper/set_vacuum`) pega/suelta la caja en Gazebo con el sistema *DetachableJoint*, y la caja se adjunta al `tcp` en MoveIt para que la planificación la tenga en cuenta.
+- **Reintentos** por fase; si una fase falla, el nodo se detiene indicando cuál.
+
+> ℹ️ *DetachableJoint* pega la pieza nada más crearse y lo hace a cualquier distancia. `vacuum_gripper` la suelta al arrancar; de momento no comprueba contacto (con una caja no hace falta).
 
 ### Fase 2 – Planificación con evasión (C++)
 
@@ -294,6 +321,7 @@ La ruta de `default_kinematics.yaml` se resuelve en este orden:
 | `package 'ur_robot_driver' not found` al lanzar la simulación con MoveIt | `ur_moveit_config` lo usa pero no lo declara como dependencia, así que `rosdep` no lo instala | `sudo apt install ros-jazzy-ur-robot-driver` |
 | RViz se abre pero no muestra el robot (`... max_acceleration ... is of type {double}, setting it to {string} is not allowed`) | El RViz de `ur_moveit_config` recibe los límites articulares con tipos inconsistentes | Usar `ur3_sim_moveit.launch.py`, con su propio RViz |
 | Un nodo lanzado con otra herramienta (`tool:=`) que la simulación planifica sin error, pero con el TCP equivocado | Cada nodo generaba su propio modelo del robot; `move_group` planifica con el suyo, pero funciones como `getCurrentPose()` usan el modelo local del nodo | Los nodos copian `robot_description` y `robot_description_semantic` de `move_group` antes de crear `MoveGroupInterface` |
+| `ValidateSolution` rechaza un camino de OMPL que atraviesa un obstáculo fino (`Invalid states at index locations`) | OMPL comprueba colisiones cada `longest_valid_segment_fraction` (0.005) de la extensión del espacio articular; con los límites ±2π del UR son ~0.14 rad, unos 5 cm en la punta | `ompl.ur_manipulator.longest_valid_segment_fraction: 0.0005` en `move_group` |
 | Se queda abierta una ventana de Gazebo vacía tras un fallo del launch | El servidor de Gazebo sigue vivo aunque el launch haya muerto | `pkill -f "gz sim"` |
 | RViz o el parseo del URDF fallan con un locale en español | Se usa la coma como separador decimal | `SetEnvironmentVariable("LC_NUMERIC", "C")` en el launch |
 | Error de Xacro al cargar el modelo en el nodo C++ | Faltan argumentos obligatorios | `MoveItConfigsBuilder` con `mappings={"name": "ur", "ur_type": "ur3"}` |
@@ -315,6 +343,7 @@ La ruta de `default_kinematics.yaml` se resuelve en este orden:
 - [x] Modelo cinemático propio y detección de singularidades
 - [x] Planificación con MoveIt 2 y evasión de obstáculos
 - [x] Herramientas intercambiables por macros xacro (ventosa Robotiq EPick)
+- [x] Escenas seleccionables (`scene:=none|wall|pillar`)
 - [ ] **3A:** *Pick & place* con tramos cartesianos lineales, comprobación de `fraction`, parametrización temporal con TOTG y métricas de error
 - [ ] **3B:** Cámara RGB/RGB-D en el efector final (Gazebo + `ros_gz_bridge`)
 - [ ] **3C:** *Pick & place* guiado por visión

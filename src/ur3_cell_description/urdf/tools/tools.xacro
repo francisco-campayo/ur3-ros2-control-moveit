@@ -4,7 +4,8 @@
 
   Para añadir una herramienta nueva:
     1. Crear urdf/tools/tool_<nombre>.xacro con las macros
-         tool_<nombre>(parent, prefix)   -> debe crear el link ${prefix}tcp
+         tool_<nombre>(parent, prefix, sim_gazebo, grasp_targets)
+                                         -> debe crear el link ${prefix}tcp
          tool_<nombre>_srdf(prefix)      -> disable_collisions propios
     2. Incluirlo abajo y añadir su nombre a 'available_tools' y a los dos
        bloques xacro:if.
@@ -24,13 +25,15 @@
   </xacro:macro>
 
   <!-- URDF: monta la herramienta sobre 'parent' -->
-  <xacro:macro name="mount_tool" params="tool parent prefix:=''">
+  <xacro:macro name="mount_tool" params="tool parent prefix:='' sim_gazebo:=false grasp_targets:=''">
     <xacro:check_tool tool="${tool}"/>
     <xacro:if value="${tool == 'none'}">
-      <xacro:tool_none parent="${parent}" prefix="${prefix}"/>
+      <xacro:tool_none parent="${parent}" prefix="${prefix}"
+        sim_gazebo="${sim_gazebo}" grasp_targets="${grasp_targets}"/>
     </xacro:if>
     <xacro:if value="${tool == 'epick'}">
-      <xacro:tool_epick parent="${parent}" prefix="${prefix}"/>
+      <xacro:tool_epick parent="${parent}" prefix="${prefix}"
+        sim_gazebo="${sim_gazebo}" grasp_targets="${grasp_targets}"/>
     </xacro:if>
   </xacro:macro>
 

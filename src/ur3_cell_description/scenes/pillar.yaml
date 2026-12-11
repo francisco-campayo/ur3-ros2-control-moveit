@@ -1,12 +1,22 @@
-# Escena "pillar": pilar alto (el de la Fase 2). Demasiado alto para pasar por
-# encima: el robot debe rodearlo.
+# Escena "pillar": pilar alto entre la zona de recogida y la de colocación.
+# Demasiado alto para pasar por encima: el robot debe rodearlo.
+# 6 x 6 cm en (0.30, 0): el de la Fase 2 (10 x 10 cm en (0.25, 0)) quedaba a
+# 7.5 cm de la caja y no había postura con la EPick sin colisión para cogerla.
 scene_loader:
   ros__parameters:
     frame_id: world
-    objects: ["pilar"]
+    obstacles: ["pilar"]
     pilar:
       shape: box
-      dimensions: [0.10, 0.10, 0.40]
-      position: [0.25, 0.0, 0.20]
+      dimensions: [0.06, 0.06, 0.40]
+      position: [0.30, 0.0, 0.20]
       rpy: [0.0, 0.0, 0.0]
       color: [0.20, 0.70, 0.20, 1.0]
+    parts: ["caja"]
+    caja:
+      shape: box
+      dimensions: [0.05, 0.05, 0.05]
+      position: [0.30, 0.15, 0.025]
+      rpy: [0.0, 0.0, 0.0]
+      color: [0.75, 0.60, 0.40, 1.0]
+      mass: 0.1

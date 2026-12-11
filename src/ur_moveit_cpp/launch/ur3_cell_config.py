@@ -17,7 +17,7 @@ def controllers_file():
         get_package_share_directory("ur_simulation_gz"), "config", "ur_controllers.yaml")
 
 
-def build_moveit_config(tool, sim_gazebo=False):
+def build_moveit_config(tool, sim_gazebo=False, grasp_targets=()):
     """MoveItConfigs con el URDF/SRDF de ur3_cell_description.
 
     Los YAML de MoveIt (kinematics, joint_limits, OMPL, controladores) se
@@ -29,6 +29,7 @@ def build_moveit_config(tool, sim_gazebo=False):
         "tool": tool,
         "sim_gazebo": "true" if sim_gazebo else "false",
         "simulation_controllers": controllers_file(),
+        "grasp_targets": ",".join(grasp_targets),
     }
     return (
         MoveItConfigsBuilder("ur", package_name="ur_moveit_config")
@@ -76,13 +77,23 @@ def scene_file(scene):
     return path
 
 
-def scene_objects(scene):
-    """Lista de (nombre, datos) de los objetos de la escena."""
+def _scene_params(scene):
     import yaml
 
     with open(scene_file(scene), encoding="utf-8") as f:
-        params = yaml.safe_load(f)["scene_loader"]["ros__parameters"]
-    return [(name, params[name]) for name in params.get("objects", [])]
+        return yaml.safe_load(f)["scene_loader"]["ros__parameters"]
+
+
+def scene_obstacles(scene):
+    """Lista de (nombre, datos) de los obstáculos fijos de la escena."""
+    params = _scene_params(scene)
+    return [(name, params[name]) for name in params.get("obstacles", [])]
+
+
+def scene_parts(scene):
+    """Lista de (nombre, datos) de las piezas manipulables de la escena."""
+    params = _scene_params(scene)
+    return [(name, params[name]) for name in params.get("parts", [])]
 
 
 def gazebo_spawn_pose_args(obj):
@@ -97,10 +108,27 @@ def gazebo_spawn_pose_args(obj):
             "-R", str(roll), "-P", str(pitch), "-Y", str(yaw)]
 
 
-def gazebo_sdf(name, obj):
-    """Modelo SDF estático equivalente al objeto de la escena (para Gazebo).
+def _inertia_xml(obj):
+    """Inercia de un sólido homogéneo (caja o cilindro) con la masa del YAML."""
+    m = float(obj["mass"])
+    if obj["shape"] == "box":
+        x, y, z = obj["dimensions"]
+        ixx, iyy, izz = m * (y**2 + z**2) / 12, m * (x**2 + z**2) / 12, m * (x**2 + y**2) / 12
+    else:
+        h, r = obj["dimensions"]
+        ixx = iyy = m * (3 * r**2 + h**2) / 12
+        izz = m * r**2 / 2
+    return (f"<inertial><mass>{m}</mass><inertia><ixx>{ixx}</ixx><iyy>{iyy}</iyy>"
+            f"<izz>{izz}</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>")
 
-    Sin <pose>: la posición se da al crearlo (gazebo_spawn_pose_args).
+
+def gazebo_sdf(name, obj, static=True):
+    """Modelo SDF equivalente al objeto de la escena (para Gazebo).
+
+    static=True para obstáculos; las piezas son dinámicas (static=False) y
+    llevan masa e inercia. El link se llama 'link': es el child_link del
+    DetachableJoint de la ventosa. Sin <pose>: la posición se da al crearlo
+    (gazebo_spawn_pose_args).
     """
     if obj["shape"] == "box":
         geometry = "<box><size>{} {} {}</size></box>".format(*obj["dimensions"])
@@ -114,8 +142,8 @@ def gazebo_sdf(name, obj):
     return f"""<?xml version="1.0"?>
 <sdf version="1.9">
   <model name="{name}">
-    <static>true</static>
-    <link name="link">
+    <static>{"true" if static else "false"}</static>
+    <link name="link">{"" if static else _inertia_xml(obj)}
       <collision name="collision"><geometry>{geometry}</geometry></collision>
       <visual name="visual">
         <geometry>{geometry}</geometry>

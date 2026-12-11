@@ -4,6 +4,9 @@
 // ur3_cell_description/scenes/*.yaml). Los mismos archivos los usa el launch
 // para crear los modelos en Gazebo.
 //
+// Obstáculos ('obstacles') y piezas ('parts') entran igual en MoveIt: una
+// pieza es un obstáculo más hasta que la ventosa la coge (se adjunta al TCP).
+//
 // Usa directamente el servicio /apply_planning_scene de move_group: es
 // síncrono, así que al terminar el nodo los objetos ya están en la escena.
 
@@ -112,8 +115,11 @@ int main(int argc, char ** argv)
   int exit_code = 0;
   try {
     const auto frame_id = node->declare_parameter<std::string>("frame_id", "world");
-    const auto names = node->declare_parameter<std::vector<std::string>>(
-      "objects", std::vector<std::string>{});
+    auto names = node->declare_parameter<std::vector<std::string>>(
+      "obstacles", std::vector<std::string>{});
+    const auto parts = node->declare_parameter<std::vector<std::string>>(
+      "parts", std::vector<std::string>{});
+    names.insert(names.end(), parts.begin(), parts.end());
     const auto timeout = std::chrono::duration<double>(
       node->declare_parameter<double>("timeout", 60.0));
 
@@ -127,7 +133,7 @@ int main(int argc, char ** argv)
     }
 
     if (names.empty()) {
-      RCLCPP_INFO(log, "Escena vacía: no hay obstáculos que añadir.");
+      RCLCPP_INFO(log, "Escena vacía: no hay objetos que añadir.");
     } else {
       auto client = node->create_client<moveit_msgs::srv::ApplyPlanningScene>(
         "/apply_planning_scene");

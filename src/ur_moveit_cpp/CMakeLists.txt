@@ -12,6 +12,9 @@ find_package(moveit_ros_planning_interface REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(moveit_msgs REQUIRED)
 find_package(shape_msgs REQUIRED)
+find_package(moveit_core REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
 
 add_executable(move_arm src/move_arm.cpp)
 target_compile_features(move_arm PUBLIC cxx_std_17)
@@ -34,9 +37,32 @@ ament_target_dependencies(scene_loader
   geometry_msgs
 )
 
+add_executable(vacuum_gripper src/vacuum_gripper.cpp)
+target_compile_features(vacuum_gripper PUBLIC cxx_std_17)
+ament_target_dependencies(vacuum_gripper
+  rclcpp
+  std_msgs
+  std_srvs
+)
+
+add_executable(pick_place src/pick_place.cpp)
+target_compile_features(pick_place PUBLIC cxx_std_17)
+target_include_directories(pick_place PRIVATE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+ament_target_dependencies(pick_place
+  rclcpp
+  moveit_core
+  moveit_ros_planning_interface
+  moveit_msgs
+  geometry_msgs
+  std_srvs
+)
+
 install(TARGETS
   move_arm
   scene_loader
+  vacuum_gripper
+  pick_place
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -17,12 +17,21 @@
       del modelo de PickNik).
     - TCP: en la cara de contacto de la copa, eje Z saliendo de la herramienta
       (misma orientación que tool0).
+    - Vacío (solo con sim_gazebo): un sistema DetachableJoint de Gazebo por
+      cada pieza de grasp_targets ("caja,caja2"). Topics por pieza:
+        /vacuum/<pieza>/attach  (gz.msgs.Empty)      -> pegar
+        /vacuum/<pieza>/detach  (gz.msgs.Empty)      -> soltar
+        /vacuum/<pieza>/state   (gz.msgs.StringMsg)  -> "attached" | "detached"
+      OJO: el sistema pega la pieza al cargarse; el nodo vacuum_gripper la
+      suelta al arrancar. Pega a cualquier distancia: no comprueba contacto.
 -->
 <robot xmlns:xacro="http://wiki.ros.org/xacro">
 
   <xacro:macro name="tool_epick"
                params="parent
                        prefix:=''
+                       sim_gazebo:=false
+                       grasp_targets:=''
                        cup_diameter:=0.040
                        cup_height:=0.015">
 
@@ -101,6 +110,33 @@
       <child link="${prefix}tcp"/>
       <origin xyz="0 0 ${cup_height / 2}" rpy="0 0 0"/>
     </joint>
+
+    <xacro:if value="${sim_gazebo}">
+      <xacro:epick_vacuum_joints prefix="${prefix}"
+        targets="${[t.strip() for t in grasp_targets.split(',') if t.strip()]}"/>
+    </xacro:if>
+  </xacro:macro>
+
+  <!--
+    Un DetachableJoint por pieza (recursivo: xacro no tiene bucles).
+    parent_link es wrist_3_link porque Gazebo fusiona los links unidos con
+    joints fijos: la ventosa forma parte de wrist_3_link en la simulación.
+  -->
+  <xacro:macro name="epick_vacuum_joints" params="prefix targets">
+    <xacro:if value="${len(targets) > 0}">
+      <gazebo>
+        <plugin filename="gz-sim-detachable-joint-system" name="gz::sim::systems::DetachableJoint">
+          <parent_link>${prefix}wrist_3_link</parent_link>
+          <child_model>${targets[0]}</child_model>
+          <child_link>link</child_link>
+          <attach_topic>/vacuum/${targets[0]}/attach</attach_topic>
+          <detach_topic>/vacuum/${targets[0]}/detach</detach_topic>
+          <output_topic>/vacuum/${targets[0]}/state</output_topic>
+          <suppress_child_warning>true</suppress_child_warning>
+        </plugin>
+      </gazebo>
+      <xacro:epick_vacuum_joints prefix="${prefix}" targets="${targets[1:]}"/>
+    </xacro:if>
   </xacro:macro>
 
   <xacro:macro name="tool_epick_srdf" params="prefix:=''">

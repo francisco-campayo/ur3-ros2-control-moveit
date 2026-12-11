@@ -41,6 +41,18 @@
     <joint name="${p}wrist_3_joint" value="0"/>
   </group_state>
 
+  <!-- Herramienta hacia abajo, codo arriba, sobre la zona de trabajo
+       (TCP con EPick en ~(0.23, 0.22, 0.20)). Configuración de referencia
+       del pick & place: no singular y alejada del pilar. -->
+  <group_state name="ready" group="ur_manipulator">
+    <joint name="${p}shoulder_pan_joint" value="0.4"/>
+    <joint name="${p}shoulder_lift_joint" value="-1.57"/>
+    <joint name="${p}elbow_joint" value="1.57"/>
+    <joint name="${p}wrist_1_joint" value="-1.57"/>
+    <joint name="${p}wrist_2_joint" value="-1.57"/>
+    <joint name="${p}wrist_3_joint" value="0"/>
+  </group_state>
+
   <!-- Robot (copiado de UR) -->
   <disable_collisions link1="${p}base_link" link2="${p}base_link_inertia" reason="Adjacent"/>
   <disable_collisions link1="${p}base_link_inertia" link2="${p}shoulder_link" reason="Adjacent"/>

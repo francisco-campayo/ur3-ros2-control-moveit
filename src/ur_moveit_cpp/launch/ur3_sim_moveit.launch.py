@@ -29,7 +29,7 @@ from launch_ros.substitutions import FindPackageShare
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from ur3_cell_config import (DEFAULT_SCENE, DEFAULT_TOOL, build_moveit_config,  # noqa: E402
                              gazebo_sdf, gazebo_spawn_pose_args, scene_file,
-                             scene_objects)
+                             scene_obstacles, scene_parts)
 
 
 def launch_setup(context):
@@ -37,7 +37,9 @@ def launch_setup(context):
     scene = LaunchConfiguration("scene").perform(context)
     gazebo_gui = LaunchConfiguration("gazebo_gui").perform(context) == "true"
 
-    moveit_config = build_moveit_config(tool, sim_gazebo=True)
+    parts = scene_parts(scene)
+    part_names = [name for name, _ in parts]
+    moveit_config = build_moveit_config(tool, sim_gazebo=True, grasp_targets=part_names)
     sim_time = {"use_sim_time": True}
 
     robot_state_publisher = Node(
@@ -61,10 +63,18 @@ def launch_setup(context):
         arguments=["-topic", "robot_description", "-name", "ur", "-allow_renaming", "true"],
     )
 
+    # Puente ROS <-> Gazebo: reloj + topics de la ventosa de cada pieza
+    bridge_topics = ["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]
+    for name in part_names:
+        bridge_topics += [
+            f"/vacuum/{name}/attach@std_msgs/msg/Empty]gz.msgs.Empty",
+            f"/vacuum/{name}/detach@std_msgs/msg/Empty]gz.msgs.Empty",
+            f"/vacuum/{name}/state@std_msgs/msg/String[gz.msgs.StringMsg",
+        ]
     clock_bridge = Node(
         package="ros_gz_bridge",
         executable="parameter_bridge",
-        arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"],
+        arguments=bridge_topics,
         output="screen",
     )
 
@@ -87,25 +97,43 @@ def launch_setup(context):
             moveit_config.to_dict(),
             sim_time,
             {"publish_robot_description_semantic": True},
+            # Resolución de la comprobación de colisiones de OMPL entre estados,
+            # como fracción de la extensión del espacio articular. Con los
+            # límites de +-2*pi del UR esa extensión es enorme y el valor por
+            # defecto (0.005) equivale a ~0.14 rad entre comprobaciones: unos
+            # 5 cm en la punta, más que el grosor del muro (4 cm). OMPL
+            # "atravesaba" el muro y ValidateSolution rechazaba el camino.
+            {"ompl.ur_manipulator.longest_valid_segment_fraction": 0.0005},
         ],
     )
 
-    # Escena: modelos estáticos en Gazebo + objetos de colisión en MoveIt
+    # Escena: obstáculos (estáticos) y piezas (dinámicas) en Gazebo +
+    # objetos de colisión en MoveIt
     spawn_scene = [
         Node(
             package="ros_gz_sim",
             executable="create",
             output="screen",
-            arguments=["-string", gazebo_sdf(name, obj), "-name", name,
+            arguments=["-string", gazebo_sdf(name, obj, static=is_obstacle), "-name", name,
                        *gazebo_spawn_pose_args(obj)],
         )
-        for name, obj in scene_objects(scene)
+        for is_obstacle, objects in ((True, scene_obstacles(scene)), (False, parts))
+        for name, obj in objects
     ]
     scene_loader = Node(
         package="ur_moveit_cpp",
         executable="scene_loader",
         output="screen",
         parameters=[scene_file(scene), sim_time],
+    )
+
+    # Ventosa simulada (solo si la herramienta puede coger piezas)
+    vacuum_gripper = Node(
+        package="ur_moveit_cpp",
+        executable="vacuum_gripper",
+        output="screen",
+        parameters=[{"parts": part_names}, sim_time],
+        condition=IfCondition("true" if (tool == "epick" and part_names) else "false"),
     )
 
     rviz = IncludeLaunchDescription(
@@ -125,6 +153,7 @@ def launch_setup(context):
         move_group,
         *spawn_scene,
         scene_loader,
+        vacuum_gripper,
         rviz,
     ]
 

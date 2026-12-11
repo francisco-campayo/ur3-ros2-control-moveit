@@ -3,14 +3,17 @@
   Herramienta "none": robot sin elemento terminal.
 
   Interfaz común de TODAS las herramientas (ver tools.xacro):
-    - tool_<nombre>(parent, prefix)      -> URDF: crea los links y SIEMPRE ${prefix}tcp
+    - tool_<nombre>(parent, prefix, sim_gazebo, grasp_targets)
+                                         -> URDF: crea los links y SIEMPRE ${prefix}tcp
+                                            (sim_gazebo/grasp_targets: plugins de
+                                            Gazebo de la herramienta, si los tiene)
     - tool_<nombre>_srdf(prefix)         -> SRDF: colisiones a desactivar
 
   Sin herramienta, el TCP coincide con la brida (tool0).
 -->
 <robot xmlns:xacro="http://wiki.ros.org/xacro">
 
-  <xacro:macro name="tool_none" params="parent prefix:=''">
+  <xacro:macro name="tool_none" params="parent prefix:='' sim_gazebo:=false grasp_targets:=''">
     <link name="${prefix}tcp"/>
     <joint name="${prefix}tool_none-tcp" type="fixed">
       <parent link="${parent}"/>

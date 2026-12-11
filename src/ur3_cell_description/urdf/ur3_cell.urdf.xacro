@@ -6,6 +6,7 @@
     tool:=none|epick            herramienta montada en tool0 (ver urdf/tools/tools.xacro)
     sim_gazebo:=false|true      añade ros2_control y el plugin de Gazebo
     simulation_controllers:=    YAML de controladores (solo con sim_gazebo:=true)
+    grasp_targets:=caja,...     piezas que la herramienta puede coger en Gazebo
 
   El robot sale sin modificar de ur_description (macro ur_robot); la parte de
   Gazebo replica lo que hace ur_simulation_gz/urdf/ur_gz.urdf.xacro.
@@ -18,6 +19,7 @@
   <xacro:arg name="tf_prefix" default=""/>
   <xacro:arg name="sim_gazebo" default="false"/>
   <xacro:arg name="simulation_controllers" default=""/>
+  <xacro:arg name="grasp_targets" default=""/>
   <xacro:arg name="ros_namespace" default=""/>
   <xacro:arg name="safety_limits" default="false"/>
   <xacro:arg name="safety_pos_margin" default="0.15"/>
@@ -60,7 +62,8 @@
   </xacro:ur_robot>
 
   <!-- Herramienta -->
-  <xacro:mount_tool tool="$(arg tool)" parent="$(arg tf_prefix)tool0" prefix="$(arg tf_prefix)"/>
+  <xacro:mount_tool tool="$(arg tool)" parent="$(arg tf_prefix)tool0" prefix="$(arg tf_prefix)"
+    sim_gazebo="$(arg sim_gazebo)" grasp_targets="$(arg grasp_targets)"/>
 
   <!-- Gazebo + ros2_control (igual que ur_gz.urdf.xacro) -->
   <xacro:if value="$(arg sim_gazebo)">
