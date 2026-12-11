@@ -1,0 +1,12 @@
+# Escena "wall": muro bajo entre la zona de recogida (y = +0.15) y la de
+# colocación (y = -0.15). El robot debe pasar por encima (o rodearlo).
+scene_loader:
+  ros__parameters:
+    frame_id: world
+    objects: ["muro"]
+    muro:
+      shape: box
+      dimensions: [0.20, 0.04, 0.15]
+      position: [0.30, 0.0, 0.075]
+      rpy: [0.0, 0.0, 0.0]
+      color: [0.80, 0.35, 0.10, 1.0]

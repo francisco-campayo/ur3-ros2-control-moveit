@@ -66,12 +66,14 @@ ur3-ros2-control-moveit/
     │   │       ├── tool_none.xacro     # Sin herramienta: tcp = tool0
     │   │       └── tool_epick.xacro    # Ventosa Robotiq EPick
     │   ├── srdf/ur3_cell.srdf.xacro    # Grupo base_link → tcp + colisiones por herramienta
+    │   ├── scenes/                     # Escenas de obstáculos: none, wall, pillar (YAML)
     │   └── third_party/robotiq_epick/  # Malla de la EPick (BSD-3, ver su README)
     │
     └── ur_moveit_cpp/              # ament_cmake – Fase 2 en adelante
         ├── include/ur_moveit_cpp/
         │   └── robot_model_utils.hpp   # Modelo del robot tomado de move_group + info del TCP
-        ├── src/move_arm.cpp            # Planificación con evasión de un pilar
+        ├── src/move_arm.cpp            # Planificación con evasión de obstáculos (Fase 2)
+        ├── src/scene_loader.cpp        # Carga una escena en MoveIt (/apply_planning_scene)
         └── launch/
             ├── ur3_sim_moveit.launch.py    # Arranque completo: Gazebo + MoveIt + RViz
             ├── rviz_moveit.launch.py       # RViz con MoveIt
@@ -153,14 +155,14 @@ Debe terminar con los dos paquetes en `Finished`.
 ### 5. Comprobar que funciona
 
 ```bash
-# Terminal 1: Gazebo + MoveIt + RViz
-ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py
+# Terminal 1: Gazebo + MoveIt + RViz, con el pilar
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=pillar
 
 # Terminal 2: el robot debe rodear el pilar y terminar sin errores
 ros2 launch ur_moveit_cpp run_move_arm.launch.py
 ```
 
-Debes ver el robot en Gazebo y en RViz, y el pilar de colisión en RViz.
+Debes ver el robot con la ventosa y el pilar verde, tanto en Gazebo como en RViz.
 
 > ℹ️ **La "sombra" naranja del robot aparece tumbada en RViz.** Es el *Goal State* del panel *MotionPlanning*, no el robot real. RViz arranca a la vez que Gazebo, antes de que se publique `/joint_states`, y el plugin lo inicializa con todas las articulaciones a 0 (brazo estirado en horizontal). Es solo visual: `move_group` planifica siempre desde el estado real. Para recolocarla: *MotionPlanning → Planning → Goal State: `<current>` → Update*.
 
@@ -173,7 +175,7 @@ Debes ver el robot en Gazebo y en RViz, y el pilar de colisión en RViz.
 ```bash
 # Con MoveIt y RViz (Fase 2+), con la ventosa EPick montada
 ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py
-# Opciones: tool:=none|epick  use_rviz:=false  gazebo_gui:=false
+# Opciones: tool:=none|epick  scene:=none|wall|pillar  use_rviz:=false  gazebo_gui:=false
 
 # Solo control, arrancando el controlador de velocidad (Fase 1)
 ros2 launch ur_simulation_gz ur_sim_control.launch.py ur_type:=ur3 \
@@ -221,14 +223,27 @@ Cada herramienta es una macro xacro que se monta sobre `tool0` y **siempre crea 
 
 La herramienta solo se elige al lanzar la simulación. Los nodos propios (`move_arm`, etc.) **piden el modelo del robot a `move_group` al arrancar** (`include/ur_moveit_cpp/robot_model_utils.hpp`), así que siempre usan la misma herramienta que la simulación y no tienen argumento `tool`. Al arrancar muestran el TCP activo, por ejemplo `TCP respecto a tool0: [0.0000, 0.0000, 0.1173] m`.
 
+### Escenas (obstáculos)
+
+Los obstáculos son parte del **entorno**, no del robot, así que no van en el URDF. Cada escena es un YAML en `ur3_cell_description/scenes/` y se elige al lanzar:
+
+```bash
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=none     # por defecto
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=wall     # muro bajo 20 × 4 × 15 cm en (0.30, 0)
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=pillar   # pilar 10 × 10 × 40 cm en (0.25, 0)
+```
+
+El mismo archivo se carga en dos sitios: el launch crea en **Gazebo** un modelo estático por objeto (`ros_gz_sim create`) y el nodo `scene_loader` lo añade a la escena de planificación de **MoveIt** (`/apply_planning_scene`). Para añadir una escena basta con crear un YAML nuevo (el formato está documentado en `scenes/none.yaml`).
+
 ### Fase 2 – Planificación con evasión (C++)
 
 ```bash
-ros2 launch ur_moveit_cpp run_move_arm.launch.py
+ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=pillar   # terminal 1
+ros2 launch ur_moveit_cpp run_move_arm.launch.py                   # terminal 2
 ```
 
 El nodo:
-1. Añade a la escena de planificación un pilar de colisión de 10 × 10 × 40 cm.
+1. Toma el modelo del robot de `move_group` (los obstáculos los pone la escena elegida al lanzar la simulación).
 2. Pide un objetivo **solo de posición** (`setPositionTarget`). Deja libre la orientación de la muñeca para que OMPL tenga más margen para rodear el obstáculo y alejarse de las singularidades.
 3. Planifica, ejecuta y **comprueba el resultado de `execute()`**. Si no hay controlador de trayectoria activo, el proceso termina con código 1.
 

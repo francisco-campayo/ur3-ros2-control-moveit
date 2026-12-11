@@ -1,0 +1,19 @@
+# Escena "none": celda vacía (solo robot y suelo).
+#
+# Formato de las escenas: archivo de parámetros de ROS 2 para el nodo
+# scene_loader (ur_moveit_cpp). El mismo archivo lo lee el launch para crear
+# los modelos en Gazebo, así MoveIt y Gazebo ven siempre los mismos objetos.
+#
+#   frame_id: frame en el que se expresan las posiciones (world)
+#   objects:  lista de nombres; cada nombre tiene su bloque:
+#     shape:      box | cylinder
+#     dimensions: box -> [x, y, z]   cylinder -> [altura, radio]   (m)
+#     position:   [x, y, z] del CENTRO del objeto (m)
+#     rpy:        [roll, pitch, yaw] (rad)
+#     color:      [r, g, b, a] (0..1)
+#
+#   Escribe SIEMPRE los números con decimal (0.0, no 0): ROS 2 distingue
+#   listas de enteros y de reales y el nodo espera reales.
+scene_loader:
+  ros__parameters:
+    frame_id: world

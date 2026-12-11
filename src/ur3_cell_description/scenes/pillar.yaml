@@ -1,0 +1,12 @@
+# Escena "pillar": pilar alto (el de la Fase 2). Demasiado alto para pasar por
+# encima: el robot debe rodearlo.
+scene_loader:
+  ros__parameters:
+    frame_id: world
+    objects: ["pilar"]
+    pilar:
+      shape: box
+      dimensions: [0.10, 0.10, 0.40]
+      position: [0.25, 0.0, 0.20]
+      rpy: [0.0, 0.0, 0.0]
+      color: [0.20, 0.70, 0.20, 1.0]

@@ -1,8 +1,5 @@
 #include <rclcpp/rclcpp.hpp>
 #include <moveit/move_group_interface/move_group_interface.hpp>              
-#include <moveit/planning_scene_interface/planning_scene_interface.hpp>      
-#include <moveit_msgs/msg/collision_object.hpp>
-#include <shape_msgs/msg/solid_primitive.hpp>
 #include <thread>
 
 #include "ur_moveit_cpp/robot_model_utils.hpp"
@@ -20,7 +17,6 @@ int main(int argc, char** argv) {
     std::thread spinner_thread([&executor]() { executor.spin(); });
 
     using moveit::planning_interface::MoveGroupInterface;       // Controlar el brazo
-    using moveit::planning_interface::PlanningSceneInterface;   // Para trabjar con objetos
 
     // Modelo del robot (URDF + SRDF, con la herramienta montada) tomado de
     // move_group: así el nodo nunca usa una herramienta distinta a la simulación.
@@ -35,38 +31,17 @@ int main(int argc, char** argv) {
     }
 
     MoveGroupInterface move_group(node, "ur_manipulator");
-    PlanningSceneInterface planning_scene_interface;
 
     // Información útil: frame de planificación, TCP activo y su offset
     ur_moveit_cpp::logToolInfo(node, move_group);
 
-    // 1. OBSTÁCULO: Un pilar central delgado (10x10 cm y 40 cm de alto)
-    moveit_msgs::msg::CollisionObject collision_object;
-    collision_object.header.frame_id = move_group.getPlanningFrame();
-    collision_object.id = "pilar_central";
+    // Varios intentos: el objetivo de solo posición se resuelve muestreando IK
+    // al azar y un único intento puede fallar aunque exista solución.
+    move_group.setNumPlanningAttempts(5);
+    move_group.setPlanningTime(5.0);
 
-    shape_msgs::msg::SolidPrimitive primitive;
-    primitive.type = primitive.BOX;
-    primitive.dimensions.resize(3);
-    primitive.dimensions[primitive.BOX_X] = 0.10;
-    primitive.dimensions[primitive.BOX_Y] = 0.10;
-    primitive.dimensions[primitive.BOX_Z] = 0.40;
-
-    geometry_msgs::msg::Pose box_pose;
-    box_pose.orientation.w = 1.0;
-    box_pose.position.x = 0.25; // Frente al robot
-    box_pose.position.y = 0.0;
-    box_pose.position.z = 0.20; // Mitad de la altura
-
-    collision_object.primitives.push_back(primitive);
-    collision_object.primitive_poses.push_back(box_pose);
-    collision_object.operation = collision_object.ADD;
-
-    RCLCPP_INFO(node->get_logger(), "Añadiendo pilar de colisión...");
-    planning_scene_interface.applyCollisionObject(collision_object);
-
-    // Nos aseguramos de que se cree la trayectoria con el objeto en el camino o escena
-    rclcpp::sleep_for(std::chrono::seconds(1));
+    // Los obstáculos ya no se crean aquí: los carga la escena elegida al lanzar
+    // la simulación (scene:=none|wall|pillar, nodo scene_loader).
 
     // Bloque de código para elegir pose estricta del robot
     // geometry_msgs::msg::Pose target_pose;
@@ -81,9 +56,16 @@ int main(int argc, char** argv) {
     move_group.setPositionTarget(0.20, 0.25, 0.30);     // Mandamos la pose a la que queremos que llegue el robot
 
     // --- 3. PLANIFICAR Y EJECUTAR ---
+    // OMPL es aleatorio y su comprobación de colisiones entre estados es
+    // discreta: un camino que roza el obstáculo puede ser rechazado después
+    // por la validación densa (ValidateSolution). Se reintenta unas veces.
     MoveGroupInterface::Plan my_plan;
-    RCLCPP_INFO(node->get_logger(), "Calculando ruta esquivando el muro...");
-    bool success = (move_group.plan(my_plan) == moveit::core::MoveItErrorCode::SUCCESS);
+    constexpr int kMaxPlanRetries = 3;
+    bool success = false;
+    for (int attempt = 1; attempt <= kMaxPlanRetries && !success; ++attempt) {
+        RCLCPP_INFO(node->get_logger(), "Planificando (intento %d/%d)...", attempt, kMaxPlanRetries);
+        success = (move_group.plan(my_plan) == moveit::core::MoveItErrorCode::SUCCESS);
+    }
 
     if (success) {
         RCLCPP_INFO(node->get_logger(), "¡Ruta segura encontrada! Moviendo robot...");

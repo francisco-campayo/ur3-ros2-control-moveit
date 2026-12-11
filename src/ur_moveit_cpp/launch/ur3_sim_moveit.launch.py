@@ -3,10 +3,13 @@
 Uso:
     ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py                 # con EPick
     ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py tool:=none      # sin herramienta
+    ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py scene:=wall     # escena: none | wall | pillar
     ros2 launch ur_moveit_cpp ur3_sim_moveit.launch.py use_rviz:=false gazebo_gui:=false
 
 Todos los nodos (Gazebo, robot_state_publisher, move_group y RViz) usan el
 mismo URDF/SRDF de ur3_cell_description, generado con la herramienta elegida.
+La escena (obstáculos) se carga en Gazebo (modelos estáticos) y en MoveIt
+(nodo scene_loader) desde el mismo YAML de ur3_cell_description/scenes/.
 Los nodos replican los de ur_simulation_gz/ur_sim_control.launch.py y
 ur_moveit_config/ur_moveit.launch.py, pero con nuestra descripción del robot.
 """
@@ -24,11 +27,14 @@ from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from ur3_cell_config import DEFAULT_TOOL, build_moveit_config  # noqa: E402
+from ur3_cell_config import (DEFAULT_SCENE, DEFAULT_TOOL, build_moveit_config,  # noqa: E402
+                             gazebo_sdf, gazebo_spawn_pose_args, scene_file,
+                             scene_objects)
 
 
 def launch_setup(context):
     tool = LaunchConfiguration("tool").perform(context)
+    scene = LaunchConfiguration("scene").perform(context)
     gazebo_gui = LaunchConfiguration("gazebo_gui").perform(context) == "true"
 
     moveit_config = build_moveit_config(tool, sim_gazebo=True)
@@ -84,6 +90,24 @@ def launch_setup(context):
         ],
     )
 
+    # Escena: modelos estáticos en Gazebo + objetos de colisión en MoveIt
+    spawn_scene = [
+        Node(
+            package="ros_gz_sim",
+            executable="create",
+            output="screen",
+            arguments=["-string", gazebo_sdf(name, obj), "-name", name,
+                       *gazebo_spawn_pose_args(obj)],
+        )
+        for name, obj in scene_objects(scene)
+    ]
+    scene_loader = Node(
+        package="ur_moveit_cpp",
+        executable="scene_loader",
+        output="screen",
+        parameters=[scene_file(scene), sim_time],
+    )
+
     rviz = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution(
             [FindPackageShare("ur_moveit_cpp"), "launch", "rviz_moveit.launch.py"])),
@@ -99,6 +123,8 @@ def launch_setup(context):
         joint_state_broadcaster,
         trajectory_controller,
         move_group,
+        *spawn_scene,
+        scene_loader,
         rviz,
     ]
 
@@ -107,6 +133,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("tool", default_value=DEFAULT_TOOL,
                               description="Herramienta montada: none | epick"),
+        DeclareLaunchArgument("scene", default_value=DEFAULT_SCENE,
+                              description="Escena de obstáculos: none | wall | pillar"),
         DeclareLaunchArgument("use_rviz", default_value="true",
                               description="Abrir RViz con MoveIt"),
         DeclareLaunchArgument("gazebo_gui", default_value="true",

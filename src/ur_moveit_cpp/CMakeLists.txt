@@ -25,8 +25,18 @@ ament_target_dependencies(move_arm
   shape_msgs
 )
 
+add_executable(scene_loader src/scene_loader.cpp)
+target_compile_features(scene_loader PUBLIC cxx_std_17)
+ament_target_dependencies(scene_loader
+  rclcpp
+  moveit_msgs
+  shape_msgs
+  geometry_msgs
+)
+
 install(TARGETS
   move_arm
+  scene_loader
   DESTINATION lib/${PROJECT_NAME}
 )
 
