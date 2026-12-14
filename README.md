@@ -60,6 +60,18 @@ ur3-ros2-control-moveit/
     │
     ├── ur3_cell_interfaces/        # Mensajes propios (PhaseEvent: eventos del pick & place)
     │
+    ├── ur3_analysis/               # ament_python – Métricas de experimentos (Fase 3A.3)
+    │   ├── ur3_analysis/
+    │   │   ├── bag_reader.py           # rosbag2 (MCAP) → numpy (lo único que depende de ROS)
+    │   │   ├── kinematics.py           # TCP = FK de my_ur_control ∘ tool0→tcp de /tf_static
+    │   │   ├── metrics.py              # Métricas puras con numpy
+    │   │   ├── experiment.py           # Métricas por fase, por ciclo, repetibilidad, FK vs /tf
+    │   │   ├── report.py               # report.md + CSV + gráficas PNG
+    │   │   └── analyze.py              # ros2 run ur3_analysis analyze <experimento>
+    │   ├── notebooks/analysis.ipynb    # El mismo análisis, paso a paso
+    │   └── test/                       # Tests con experimentos sintéticos
+    │
+    │
     ├── ur3_cell_description/       # ament_cmake – Modelo de la celda (robot + herramientas)
     │   ├── urdf/
     │   │   ├── ur3_cell.urdf.xacro     # UR3 genérico (ur_description) + suelo + herramienta
@@ -270,6 +282,25 @@ ros2 launch ur_moveit_cpp run_pick_place.launch.py cycles:=3 record:=true tag:=w
 
 Graba en `experiments/<fecha>_<tag>/` (rosbag2, MCAP) `/joint_states`, `/tf`, `/tf_static` y `/pick_place/events`. Cada fase publica un `ur3_cell_interfaces/msg/PhaseEvent` con su tipo (libre, recta, ventosa), tiempos de inicio y fin (simulación), tiempo de planificación, intentos, fracción del tramo recto y la trayectoria planificada. La carpeta `experiments/` no se sube al repositorio.
 
+**Analizar un experimento:**
+
+```bash
+ros2 run ur3_analysis analyze experiments/20261214_133938_wall
+# → reports/20261214_133938_wall/{report.md, metrics.csv, cycles.csv, repeatability.csv, *.png}
+```
+
+| Métrica | Cómo se calcula |
+|---|---|
+| Tramos rectos | Distancia del TCP (planificado y ejecutado) a la recta entre los extremos planificados |
+| Seguimiento | Distancia de cada punto ejecutado al camino planificado (geométrica) + duración planificada frente a ejecutada |
+| Orientación | Ángulo entre el eje Z del TCP y la vertical hacia abajo |
+| Longitudes | Recorrido articular Σ\|Δq\| y del TCP, por fase |
+| Tiempos | Por ciclo (simulación): movimiento, ventosa y robot parado; planificación (CPU) |
+| Repetibilidad | Mismo tramo en ciclos del mismo sentido (1-3-5…, 2-4-6…), remuestreado por longitud de arco |
+| Validación | FK propia frente a la de `robot_state_publisher` (`/tf`) en los mismos instantes |
+
+Los tiempos se toman de las marcas de los mensajes (simulación), no de la hora de grabación del bag. Los informes (`reports/`) sí se suben.
+
 > ℹ️ *DetachableJoint* pega la pieza nada más crearse y lo hace a cualquier distancia. `vacuum_gripper` la suelta al arrancar; de momento no comprueba contacto (con una caja no hace falta).
 
 ### Fase 2 – Planificación con evasión (C++)
@@ -300,7 +331,7 @@ ros2 control switch_controllers \
 ## Tests
 
 ```bash
-colcon test --packages-select my_ur_control
+colcon test --packages-select my_ur_control ur3_analysis
 colcon test-result --verbose
 
 # Validadores independientes (no necesitan ROS en ejecución)
@@ -315,6 +346,9 @@ python3 test/test_trajectory_singularity.py
 | `test_jacobian.py` | El jacobiano analítico frente a la derivada numérica de la FK (error ~1e-10) |
 | `test_trajectory_singularity.py` | `σ_min` del jacobiano escalado a lo largo de una trayectoria |
 | `test_go_home_service.py` | Integración del servicio con `launch_testing` |
+| `ur3_analysis/test_metrics.py` | Métricas con geometrías conocidas (recta, arco, desplazamiento, perfil de movimiento) |
+| `ur3_analysis/test_kinematics.py` | FK vectorizada idéntica a la de `ur_kinematics.py`; composición de TF; orden de articulaciones |
+| `ur3_analysis/test_experiment.py` | Análisis completo de un pick & place sintético ejecutado de forma exacta |
 
 La ruta de `default_kinematics.yaml` se resuelve en este orden:
 1. La variable `UR_KINEMATICS_FILE`.

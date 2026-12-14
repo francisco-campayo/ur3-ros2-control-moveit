@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ur3_analysis</name>
+  <version>0.1.0</version>
+  <description>Métricas de experimentos del UR3 a partir de rosbag2 (Fase 3A.3)</description>
+  <maintainer email="fran@todo.todo">Francisco Campayo Jiménez</maintainer>
+  <license>MIT</license>
+
+  <!-- Lectura del bag -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rosbag2_py</exec_depend>
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
+  <exec_depend>rosidl_runtime_py</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>tf2_msgs</exec_depend>
+  <exec_depend>ur3_cell_interfaces</exec_depend>
+
+  <!-- FK del UR (ur_kinematics.py) -->
+  <exec_depend>my_ur_control</exec_depend>
+
+  <!-- Cálculo e informe -->
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-pandas</exec_depend>
+  <exec_depend>python3-matplotlib</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
