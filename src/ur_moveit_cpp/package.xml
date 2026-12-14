@@ -17,6 +17,12 @@
   <depend>moveit_core</depend>
   <depend>std_msgs</depend>
   <depend>std_srvs</depend>
+  <depend>trajectory_msgs</depend>
+  <depend>ur3_cell_interfaces</depend>
+
+  <!-- Grabación de experimentos (record:=true) -->
+  <exec_depend>ros2bag</exec_depend>
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
 
   <!-- Used by launch/run_move_arm.launch.py -->
   <exec_depend>launch</exec_depend>

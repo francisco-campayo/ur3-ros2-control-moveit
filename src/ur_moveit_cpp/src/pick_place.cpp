@@ -14,6 +14,7 @@
 // Todas las poses son del TCP (punta de la herramienta), en el planning frame.
 
 #include <chrono>
+#include <optional>
 #include <future>
 #include <memory>
 #include <stdexcept>
@@ -31,6 +32,7 @@
 #include <moveit_msgs/srv/get_position_ik.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_srvs/srv/set_bool.hpp>
+#include <ur3_cell_interfaces/msg/phase_event.hpp>
 
 #include "ur_moveit_cpp/robot_model_utils.hpp"
 
@@ -58,6 +60,7 @@ struct Params
   double eef_step;                  // resolución de computeCartesianPath (m)
   double min_fraction;              // fracción mínima aceptada del tramo recto
   int retries;                      // reintentos por fase
+  std::string planner;              // etiqueta del planificador (para las métricas)
   std::vector<std::string> touch_links;
 };
 
@@ -86,6 +89,7 @@ Params loadParams(rclcpp::Node & node)
   p.eef_step = get("eef_step", 0.005);
   p.min_fraction = get("min_fraction", 0.99);
   p.retries = static_cast<int>(get("retries", int64_t{3}));
+  p.planner = get("planner", std::string("rrtconnect"));
   p.touch_links = get("touch_links",
                       std::vector<std::string>{"epick_suction_cup", "epick_body"});
 
@@ -104,6 +108,9 @@ public:
   {
     vacuum_ = node_->create_client<std_srvs::srv::SetBool>("/gripper/set_vacuum");
     ik_ = node_->create_client<moveit_msgs::srv::GetPositionIK>("/compute_ik");
+    // Reliable + historial amplio: no se debe perder ningún evento (los graba rosbag2)
+    events_ = node_->create_publisher<ur3_cell_interfaces::msg::PhaseEvent>(
+      "/pick_place/events", rclcpp::QoS(100).reliable());
   }
 
   /// Ejecuta todos los ciclos. Lanza std::runtime_error con la fase que falló.
@@ -116,7 +123,8 @@ public:
       throw std::runtime_error("No está el servicio /gripper/set_vacuum (vacuum_gripper)");
     }
 
-    phase("HOME inicial");
+    cycle_ = 0;
+    phase("HOME inicial", "home");
     moveHome();
 
     for (int i = 0; i < p_.cycles; ++i) {
@@ -124,6 +132,7 @@ public:
       const auto & from = forward ? p_.pick_xy : p_.place_xy;
       const auto & to = forward ? p_.place_xy : p_.pick_xy;
 
+      cycle_ = i + 1;
       RCLCPP_INFO(log(), "===== Ciclo %d/%d: (%.2f, %.2f) -> (%.2f, %.2f) =====",
                   i + 1, p_.cycles, from[0], from[1], to[0], to[1]);
       const auto t0 = node_->now();
@@ -132,23 +141,58 @@ public:
                   i + 1, (node_->now() - t0).seconds());
     }
 
-    phase("HOME final");
+    cycle_ = 0;
+    phase("HOME final", "home");
     moveHome();
+    closeEvent(true);
     RCLCPP_INFO(log(), "Pick & place terminado: %d ciclo(s).", p_.cycles);
   }
 
 private:
   rclcpp::Logger log() const {return node_->get_logger();}
 
-  void phase(const std::string & name)
+  // Empieza una fase: cierra (y publica) la anterior y abre su evento.
+  // kind: free | linear | gripper | home
+  void phase(const std::string & name, const std::string & kind)
   {
+    closeEvent(true);
     current_phase_ = name;
+    ur3_cell_interfaces::msg::PhaseEvent ev;
+    ev.cycle = cycle_;
+    ev.phase = name;
+    ev.kind = kind;
+    ev.planner = p_.planner;
+    ev.start = node_->now();
+    ev.cartesian_fraction = -1.0;
+    event_ = ev;
     RCLCPP_INFO(log(), "--> %s", name.c_str());
   }
 
-  void fail(const std::string & why)
+  void closeEvent(bool success, const std::string & message = "")
   {
+    if (!event_) {return;}
+    event_->end = node_->now();
+    event_->success = success;
+    event_->message = message;
+    events_->publish(*event_);
+    event_.reset();
+  }
+
+  [[noreturn]] void fail(const std::string & why)
+  {
+    closeEvent(false, why);
     throw std::runtime_error("Fase '" + current_phase_ + "': " + why);
+  }
+
+  // Datos de planificación de la fase en curso (se acumulan entre intentos)
+  void recordPlanning(double seconds, int attempts,
+                      const trajectory_msgs::msg::JointTrajectory * planned, double fraction = -1.0)
+  {
+    if (!event_) {return;}
+    event_->planning_time += seconds;
+    event_->attempts += attempts;
+    if (planned) {event_->planned = *planned;}
+    if (fraction >= 0.0) {event_->cartesian_fraction = fraction;}
   }
 
   // TCP mirando hacia abajo: giro de pi alrededor de X -> cuaternión (1, 0, 0, 0)
@@ -177,34 +221,34 @@ private:
   {
     if (!useTransit()) {return;}
     phase(up ? "TRÁNSITO sobre " + zone + " (subida recta)"
-             : "PRE-" + zone + " (bajada recta desde tránsito)");
+             : "PRE-" + zone + " (bajada recta desde tránsito)", "linear");
     moveLinear(tcpPose(xy, up ? p_.transit_height : approachZ()));
   }
 
   void pickAndPlace(const std::vector<double> & from, const std::vector<double> & to)
   {
-    phase(useTransit() ? "TRÁNSITO sobre PICK (libre)" : "PRE-PICK (libre)");
+    phase(useTransit() ? "TRÁNSITO sobre PICK (libre)" : "PRE-PICK (libre)", "free");
     moveFree(tcpPose(from, travelZ()));
     transitLinear(from, false, "PICK");
-    phase("PICK (bajada recta)");
+    phase("PICK (bajada recta)", "linear");
     moveLinear(tcpPose(from, graspZ()));
-    phase("COGER (vacío ON)");
+    phase("COGER (vacío ON)", "gripper");
     setVacuum(true);
     attachPart();
-    phase("PRE-PICK (subida recta)");
+    phase("PRE-PICK (subida recta)", "linear");
     moveLinear(tcpPose(from, approachZ()));
     transitLinear(from, true, "PICK");
 
     phase(useTransit() ? "TRÁNSITO sobre PLACE (libre, con la pieza)"
-                       : "PRE-PLACE (libre, con la pieza)");
+                       : "PRE-PLACE (libre, con la pieza)", "free");
     moveFree(tcpPose(to, travelZ()));
     transitLinear(to, false, "PLACE");
-    phase("PLACE (bajada recta)");
+    phase("PLACE (bajada recta)", "linear");
     moveLinear(tcpPose(to, graspZ()));
-    phase("SOLTAR (vacío OFF)");
+    phase("SOLTAR (vacío OFF)", "gripper");
     setVacuum(false);
     detachPart();
-    phase("PRE-PLACE (subida recta)");
+    phase("PRE-PLACE (subida recta)", "linear");
     moveLinear(tcpPose(to, approachZ()));
     transitLinear(to, true, "PLACE");
   }
@@ -269,7 +313,10 @@ private:
 
     MoveGroupInterface::Plan plan;
     for (int attempt = 1; attempt <= p_.retries; ++attempt) {
-      if (mg_.plan(plan) == moveit::core::MoveItErrorCode::SUCCESS) {
+      const auto t0 = std::chrono::steady_clock::now();
+      const bool ok = (mg_.plan(plan) == moveit::core::MoveItErrorCode::SUCCESS);
+      recordPlanning(secondsSince(t0), 1, ok ? &plan.trajectory.joint_trajectory : nullptr);
+      if (ok) {
         checkExecution(mg_.execute(plan));
         return;
       }
@@ -286,7 +333,9 @@ private:
     double fraction = 0.0;
     moveit_msgs::msg::MoveItErrorCodes error;
     for (int attempt = 1; attempt <= p_.retries; ++attempt) {
+      const auto t0 = std::chrono::steady_clock::now();
       fraction = mg_.computeCartesianPath(waypoints, p_.eef_step, trajectory, true, &error);
+      recordPlanning(secondsSince(t0), 1, nullptr, fraction);
       if (fraction >= p_.min_fraction) {break;}
       RCLCPP_WARN(log(), "Tramo recto incompleto: %.1f %% (código MoveIt %d, intento %d/%d)",
                   fraction * 100.0, error.val, attempt, p_.retries);
@@ -304,7 +353,13 @@ private:
       fail("no se pudo parametrizar en el tiempo el tramo recto");
     }
     rt.getRobotTrajectoryMsg(trajectory);
+    recordPlanning(0.0, 0, &trajectory.joint_trajectory);
     checkExecution(mg_.execute(trajectory));
+  }
+
+  static double secondsSince(std::chrono::steady_clock::time_point t0)
+  {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   }
 
   void checkExecution(const moveit::core::MoveItErrorCode & result)
@@ -354,6 +409,9 @@ private:
   rclcpp::Client<std_srvs::srv::SetBool>::SharedPtr vacuum_;
   rclcpp::Client<moveit_msgs::srv::GetPositionIK>::SharedPtr ik_;
   std::string current_phase_;
+  int cycle_{0};
+  std::optional<ur3_cell_interfaces::msg::PhaseEvent> event_;
+  rclcpp::Publisher<ur3_cell_interfaces::msg::PhaseEvent>::SharedPtr events_;
 };
 
 }  // namespace

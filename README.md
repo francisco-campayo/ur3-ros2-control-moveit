@@ -58,6 +58,8 @@ ur3-ros2-control-moveit/
     │   │   └── simple_trajectory.py    # Envío básico de JointTrajectory
     │   └── test/                       # pytest + launch_testing
     │
+    ├── ur3_cell_interfaces/        # Mensajes propios (PhaseEvent: eventos del pick & place)
+    │
     ├── ur3_cell_description/       # ament_cmake – Modelo de la celda (robot + herramientas)
     │   ├── urdf/
     │   │   ├── ur3_cell.urdf.xacro     # UR3 genérico (ur_description) + suelo + herramienta
@@ -259,6 +261,14 @@ HOME ─libre▶ TRÁNSITO ─recta▶ PRE-PICK ─recta▶ PICK ─vacío ON─
 - **Tramos rectos:** `computeCartesianPath` (paso de 5 mm, se exige ≥ 99 % del tramo) + parametrización temporal con TOTG a `linear_velocity` (0.1).
 - **Agarre:** la copa se queda a 2 mm de la caja (`grasp_gap`). El nodo `vacuum_gripper` (servicio `/gripper/set_vacuum`) pega/suelta la caja en Gazebo con el sistema *DetachableJoint*, y la caja se adjunta al `tcp` en MoveIt para que la planificación la tenga en cuenta.
 - **Reintentos** por fase; si una fase falla, el nodo se detiene indicando cuál.
+
+**Grabar un experimento** (para las métricas de la Fase 3A.3):
+
+```bash
+ros2 launch ur_moveit_cpp run_pick_place.launch.py cycles:=3 record:=true tag:=wall
+```
+
+Graba en `experiments/<fecha>_<tag>/` (rosbag2, MCAP) `/joint_states`, `/tf`, `/tf_static` y `/pick_place/events`. Cada fase publica un `ur3_cell_interfaces/msg/PhaseEvent` con su tipo (libre, recta, ventosa), tiempos de inicio y fin (simulación), tiempo de planificación, intentos, fracción del tramo recto y la trayectoria planificada. La carpeta `experiments/` no se sube al repositorio.
 
 > ℹ️ *DetachableJoint* pega la pieza nada más crearse y lo hace a cualquier distancia. `vacuum_gripper` la suelta al arrancar; de momento no comprueba contacto (con una caja no hace falta).
 

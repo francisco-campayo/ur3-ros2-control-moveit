@@ -27,6 +27,10 @@ venv/
 # Archivos temporales de ROS / Gazebo
 *.bag
 *.db3
+*.mcap
+
+# Grabaciones de experimentos (rosbag2). Se suben solo los informes (reports/)
+experiments/
 
 # Dependencias externas (si alguien las compila desde código fuente)
 src/Universal_Robots_ROS2_Description/

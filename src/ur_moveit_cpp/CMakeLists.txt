@@ -15,6 +15,8 @@ find_package(shape_msgs REQUIRED)
 find_package(moveit_core REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
+find_package(trajectory_msgs REQUIRED)
+find_package(ur3_cell_interfaces REQUIRED)
 
 add_executable(move_arm src/move_arm.cpp)
 target_compile_features(move_arm PUBLIC cxx_std_17)
@@ -56,6 +58,8 @@ ament_target_dependencies(pick_place
   moveit_msgs
   geometry_msgs
   std_srvs
+  trajectory_msgs
+  ur3_cell_interfaces
 )
 
 install(TARGETS
